@@ -132,27 +132,131 @@ async function toggleSiren() {
   }
 }
 
-// Drag the picture to pan; double-tap to centre on a point.
-let drag: { x: number; y: number } | null = null;
-function down(e: PointerEvent) {
-  drag = { x: e.clientX, y: e.clientY };
+// Gestures on the picture. At 1×: drag moves the camera, double-tap centres it
+// on a point. Pinch (or wheel) zooms digitally; while zoomed, drag pans the
+// zoomed picture and double-tap goes back to 1×.
+const MAX_ZOOM = 8;
+let stage: HTMLElement;
+let zoom = $state(1);
+let tx = $state(0);
+let ty = $state(0);
+const pointers = new Map<number, { x: number; y: number }>();
+let drag: { x: number; y: number; tx: number; ty: number } | null = null;
+let pinch: { d: number; zoom: number; qx: number; qy: number } | null = null;
+let gestured = false; // a pinch happened: the final lift must not move the camera
+
+function clampPan() {
+  const r = stage.getBoundingClientRect();
+  const mx = ((zoom - 1) * r.width) / 2;
+  const my = ((zoom - 1) * r.height) / 2;
+  tx = Math.max(-mx, Math.min(mx, tx));
+  ty = Math.max(-my, Math.min(my, ty));
 }
+
+/** Zooms to `z`, keeping the picture point under (px, py) where it is. */
+function zoomAt(z: number, px: number, py: number) {
+  const r = stage.getBoundingClientRect();
+  const cx = px - r.left - r.width / 2;
+  const cy = py - r.top - r.height / 2;
+  const qx = (cx - tx) / zoom;
+  const qy = (cy - ty) / zoom;
+  zoom = Math.max(1, Math.min(MAX_ZOOM, z));
+  tx = cx - zoom * qx;
+  ty = cy - zoom * qy;
+  clampPan();
+}
+
+function resetZoom() {
+  zoom = 1;
+  tx = 0;
+  ty = 0;
+}
+
+function pinchState() {
+  const [a, b] = [...pointers.values()];
+  const r = stage.getBoundingClientRect();
+  const mx = (a.x + b.x) / 2 - r.left - r.width / 2;
+  const my = (a.y + b.y) / 2 - r.top - r.height / 2;
+  return { d: Math.hypot(a.x - b.x, a.y - b.y), mx, my };
+}
+
+function down(e: PointerEvent) {
+  video.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2) {
+    const { d, mx, my } = pinchState();
+    pinch = { d, zoom, qx: (mx - tx) / zoom, qy: (my - ty) / zoom };
+    drag = null;
+    gestured = true;
+  } else if (pointers.size === 1) {
+    gestured = false;
+    drag = { x: e.clientX, y: e.clientY, tx, ty };
+  }
+}
+
+function move(e: PointerEvent) {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && pointers.size === 2) {
+    const { d, mx, my } = pinchState();
+    zoom = Math.max(1, Math.min(MAX_ZOOM, (pinch.zoom * d) / pinch.d));
+    tx = mx - zoom * pinch.qx;
+    ty = my - zoom * pinch.qy;
+    clampPan();
+  } else if (drag && zoom > 1) {
+    tx = drag.tx + (e.clientX - drag.x);
+    ty = drag.ty + (e.clientY - drag.y);
+    clampPan();
+  }
+}
+
 function up(e: PointerEvent) {
   poke();
-  if (!drag || pb) return;
-  const r = video.getBoundingClientRect();
-  const dx = e.clientX - drag.x;
-  const dy = e.clientY - drag.y;
+  pointers.delete(e.pointerId);
+  if (pointers.size < 2) pinch = null;
+  if (pointers.size === 1) {
+    // One finger left after a pinch: carry on panning from here.
+    const [p] = [...pointers.values()];
+    drag = { x: p.x, y: p.y, tx, ty };
+    return;
+  }
+  if (pointers.size > 0) return;
+  const start = drag;
   drag = null;
+  if (!start || gestured || zoom > 1 || pb) return;
+  const r = stage.getBoundingClientRect();
+  const dx = e.clientX - start.x;
+  const dy = e.clientY - start.y;
   if (Math.hypot(dx, dy) < 24) return;
   ptzMove((-dx / r.width) * FOV_X, (dy / r.height) * FOV_Y).catch((err) => error(err.message));
 }
+
+function cancel(e: PointerEvent) {
+  pointers.delete(e.pointerId);
+  pinch = null;
+  drag = null;
+}
+
+function wheel(e: WheelEvent) {
+  e.preventDefault();
+  zoomAt(zoom * Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
+}
+
 function dbl(e: MouseEvent) {
+  if (zoom > 1) {
+    resetZoom();
+    return;
+  }
   if (pb) return;
-  const r = video.getBoundingClientRect();
+  const r = stage.getBoundingClientRect();
   const px = (e.clientX - r.left) / r.width - 0.5;
   const py = (e.clientY - r.top) / r.height - 0.5;
   ptzMove(px * FOV_X, -py * FOV_Y).catch((err) => error(err.message));
+}
+
+function zoomKey(factor: number) {
+  const r = stage.getBoundingClientRect();
+  zoomAt(zoom * factor, r.left + r.width / 2, r.top + r.height / 2);
 }
 
 function keyup(e: KeyboardEvent) {
@@ -171,7 +275,10 @@ function key(e: KeyboardEvent) {
   if (m) {
     e.preventDefault();
     ptzMove(...m).catch((err) => error(err.message));
-  } else if (e.key === "f") fullscreen();
+  } else if (e.key === "+" || e.key === "=") zoomKey(1.25);
+  else if (e.key === "-") zoomKey(0.8);
+  else if (e.key === "0") resetZoom();
+  else if (e.key === "f") fullscreen();
   else if (e.key === "m") toggleMute();
   else if (e.key === "h" && hevc) setQuality(quality === "hd" ? "sd" : "hd");
   else if (e.key === "s") {
@@ -217,7 +324,7 @@ const clock = (t: number) =>
 <svelte:window onkeydown={key} onkeyup={keyup} onmousemove={poke} onblur={talkStop} />
 
 <main class:docked={panel !== null}>
-  <section class="stage" class:hide={!controls && panel === null}>
+  <section class="stage" class:hide={!controls && panel === null} bind:this={stage}>
     <!-- svelte-ignore a11y_media_has_caption -->
     <video
       bind:this={video}
@@ -225,10 +332,18 @@ const clock = (t: number) =>
       playsinline
       {muted}
       disablepictureinpicture
+      style:transform={zoom > 1 ? `translate(${tx}px, ${ty}px) scale(${zoom})` : undefined}
       onpointerdown={down}
+      onpointermove={move}
       onpointerup={up}
+      onpointercancel={cancel}
+      onwheel={wheel}
       ondblclick={dbl}
     ></video>
+
+    {#if zoom > 1}
+      <button type="button" class="zoompill" onclick={resetZoom} aria-label="Reset zoom">{zoom.toFixed(1)}×</button>
+    {/if}
 
     {#if !live}
       <div class="status">{conn === "connecting" || conn === "new" ? "Connecting…" : conn}</div>
