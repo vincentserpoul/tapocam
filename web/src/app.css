@@ -292,3 +292,46 @@ input[role="switch"]:checked::after {
     transform: translateX(-50%);
   }
 }
+
+.pill.pb {
+  background: #1d6fa5e6;
+}
+.pbbar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(16px + var(--safe-b));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  padding: 6px;
+  border-radius: 999px;
+}
+.pbbar button {
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  min-width: 44px;
+  height: 40px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pbbar button.on {
+  background: var(--accent);
+  color: #001018;
+}
+.pbbar .big {
+  font-size: 16px;
+}
+.pbbar .live-btn {
+  background: #d92d2dd9;
+  padding: 0 14px;
+}
+@media (max-width: 700px) {
+  .pbbar {
+    bottom: calc(84px + var(--safe-b));
+  }
+}

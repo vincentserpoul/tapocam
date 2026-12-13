@@ -1,4 +1,6 @@
 export type Quality = "sd" | "hd";
+/** Live at a quality, or an SD-card range (unix seconds) at a speed. */
+export type Target = { quality: Quality } | { start: number; end: number; speed: number };
 export type Stats = { width: number; height: number; fps: number; kbps: number; bufferMs: number; codec: string };
 type Listener = { state(s: string): void; stats(s: Stats): void };
 
@@ -36,7 +38,7 @@ export class Player {
     private on: Listener,
   ) {}
 
-  async start(quality: Quality) {
+  async start(target: Target) {
     this.stop();
     this.closed = false;
     this.on.state("connecting");
@@ -45,7 +47,8 @@ export class Player {
     const v = pc.addTransceiver("video", { direction: "recvonly" });
     const a = pc.addTransceiver("audio", { direction: "sendrecv" });
     this.talk = a.sender;
-    const want = quality === "hd" ? "video/h265" : "video/h264";
+    const hevc = "start" in target || target.quality === "hd";
+    const want = hevc ? "video/h265" : "video/h264";
     const codecs = RTCRtpReceiver.getCapabilities("video")?.codecs.filter((c) => c.mimeType.toLowerCase() === want);
     if (codecs?.length) v.setCodecPreferences(codecs);
     const pcma = RTCRtpReceiver.getCapabilities("audio")?.codecs.filter(
@@ -65,13 +68,17 @@ export class Player {
     };
     pc.onconnectionstatechange = () => {
       this.on.state(pc.connectionState);
-      if (pc.connectionState === "failed" || pc.connectionState === "disconnected") this.reconnect(quality);
+      if (pc.connectionState === "failed" || pc.connectionState === "disconnected") this.reconnect(target);
     };
 
     try {
       await pc.setLocalDescription(await pc.createOffer());
       await gathered(pc);
-      const r = await fetch(`/api/webrtc?quality=${quality}`, {
+      const query =
+        "start" in target
+          ? `start=${target.start}&end=${target.end}&speed=${target.speed}`
+          : `quality=${target.quality}`;
+      const r = await fetch(`/api/webrtc?${query}`, {
         method: "POST",
         headers: { "content-type": "application/sdp" },
         body: pc.localDescription?.sdp,
@@ -80,17 +87,18 @@ export class Player {
       await pc.setRemoteDescription({ type: "answer", sdp: await r.text() });
     } catch (e) {
       this.on.state(`error: ${(e as Error).message}`);
-      this.reconnect(quality);
+      this.reconnect(target);
       return;
     }
     this.statsTimer = setInterval(() => this.poll(), 1000);
   }
 
-  private reconnect(q: Quality) {
-    if (this.closed || this.retry) return;
+  private reconnect(t: Target) {
+    // A finished recording is not an error worth retrying.
+    if (this.closed || this.retry || "start" in t) return;
     this.retry = setTimeout(() => {
       this.retry = undefined;
-      this.start(q);
+      this.start(t);
     }, 2000);
   }
 

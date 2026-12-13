@@ -18,11 +18,26 @@ use tracing::{debug, info, warn};
 
 use crate::config::Config;
 use crate::media::{Codec, Frame, Quality, Source};
+use crate::playback::{self, Range};
+
+/// What a viewer watches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Feed {
+    Live(Quality),
+    Playback { start: u64, end: u64, speed: u32 },
+}
+
+impl Feed {
+    /// Recordings are always the main stream (HEVC).
+    const fn hevc(self) -> bool {
+        matches!(self, Self::Live(Quality::Hd) | Self::Playback { .. })
+    }
+}
 
 #[derive(Debug)]
 pub struct NewPeer {
     rtc: Box<Rtc>,
-    quality: Quality,
+    feed: Feed,
 }
 
 /// Handle used by HTTP handlers to admit viewers.
@@ -42,7 +57,7 @@ pub enum SignalError {
 
 impl Signaling {
     /// Accepts a browser's complete (non-trickle) offer and returns the answer.
-    pub async fn answer(&self, offer_sdp: &str, quality: Quality) -> Result<String, SignalError> {
+    pub async fn answer(&self, offer_sdp: &str, feed: Feed) -> Result<String, SignalError> {
         let offer =
             SdpOffer::from_sdp_string(offer_sdp).map_err(|e| SignalError::Offer(e.to_string()))?;
         let mut rtc = Box::new(
@@ -62,7 +77,7 @@ impl Signaling {
             .accept_offer(offer)
             .map_err(|e| SignalError::Offer(e.to_string()))?;
         self.tx
-            .send(NewPeer { rtc, quality })
+            .send(NewPeer { rtc, feed })
             .await
             .map_err(|_closed| SignalError::Closed)?;
         Ok(answer.to_sdp_string())
@@ -71,17 +86,28 @@ impl Signaling {
 
 #[derive(Debug)]
 struct Peer {
+    id: u64,
     rtc: Box<Rtc>,
-    quality: Quality,
+    feed: Feed,
+    /// Playback download task; aborted when the viewer goes.
+    task: Option<tokio::task::JoinHandle<()>>,
     video: Option<(Mid, Pt)>,
     audio: Option<(Mid, Pt)>,
     waiting_key: bool,
 }
 
+impl Drop for Peer {
+    fn drop(&mut self) {
+        if let Some(t) = self.task.take() {
+            t.abort();
+        }
+    }
+}
+
 impl Peer {
     fn pick(&mut self, mid: Mid, kind: MediaKind) {
         let want = match kind {
-            MediaKind::Video if self.quality == Quality::Hd => RtcCodec::H265,
+            MediaKind::Video if self.feed.hevc() => RtcCodec::H265,
             MediaKind::Video => RtcCodec::H264,
             MediaKind::Audio => RtcCodec::PCMA,
         };
@@ -156,7 +182,7 @@ impl Peer {
                 self.rtc.disconnect();
             }
             Event::MediaAdded(m) => self.pick(m.mid, m.kind),
-            Event::Connected => info!(quality = ?self.quality, "viewer connected"),
+            Event::Connected => info!(feed = ?self.feed, "viewer connected"),
             _ => {}
         }
     }
@@ -191,6 +217,8 @@ struct Hub {
     peers: Vec<Peer>,
     sd: FrameRx,
     hd: FrameRx,
+    next_id: u64,
+    playback_tx: mpsc::Sender<(u64, Arc<Frame>)>,
 }
 
 impl Hub {
@@ -211,7 +239,7 @@ impl Hub {
     /// Holds a source subscription only while someone watches that quality.
     async fn sync_sources(&mut self) {
         for q in [Quality::Sd, Quality::Hd] {
-            let wanted = self.peers.iter().any(|p| p.quality == q);
+            let wanted = self.peers.iter().any(|p| p.feed == Feed::Live(q));
             let rx = if q == Quality::Sd {
                 &mut self.sd
             } else {
@@ -228,14 +256,41 @@ impl Hub {
     }
 
     fn admit(&mut self, np: NewPeer) {
-        info!(viewers = self.peers.len().saturating_add(1), quality = ?np.quality, "viewer joined");
+        self.next_id = self.next_id.wrapping_add(1);
+        let id = self.next_id;
+        info!(viewers = self.peers.len().saturating_add(1), feed = ?np.feed, "viewer joined");
+        let task = match np.feed {
+            Feed::Playback { start, end, speed } => {
+                let (cfg, out) = (Arc::clone(&self.cfg), self.playback_tx.clone());
+                let (tx, mut rx) = mpsc::channel(64);
+                Some(tokio::spawn(async move {
+                    let forward = async move {
+                        while let Some(f) = rx.recv().await {
+                            if out.send((id, f)).await.is_err() {
+                                break;
+                            }
+                        }
+                    };
+                    tokio::join!(playback::run(cfg, Range { start, end, speed }, tx), forward);
+                }))
+            }
+            Feed::Live(_) => None,
+        };
         self.peers.push(Peer {
+            id,
             rtc: np.rtc,
-            quality: np.quality,
+            feed: np.feed,
+            task,
             video: None,
             audio: None,
             waiting_key: true,
         });
+    }
+
+    fn playback_frame(&mut self, id: u64, f: &Frame) {
+        if let Some(p) = self.peers.iter_mut().find(|p| p.id == id) {
+            p.write(f);
+        }
     }
 
     fn udp(&mut self, buf: &[u8], source: SocketAddr) {
@@ -277,6 +332,7 @@ async fn run(
         .into_iter()
         .map(|q| (q, Source::new(q)))
         .collect();
+    let (playback_tx, mut playback_rx) = mpsc::channel(256);
     let mut hub = Hub {
         socket,
         local,
@@ -285,6 +341,8 @@ async fn run(
         peers: Vec::new(),
         sd: None,
         hd: None,
+        next_id: 0,
+        playback_tx,
     };
     let mut buf = vec![0_u8; 2000];
     loop {
@@ -298,6 +356,7 @@ async fn run(
             },
             f = recv(&mut hub.sd) => forward(&mut hub.peers, Quality::Sd, f),
             f = recv(&mut hub.hd) => forward(&mut hub.peers, Quality::Hd, f),
+            Some((id, f)) = playback_rx.recv() => hub.playback_frame(id, &f),
             () = tokio::time::sleep_until(deadline.into()) => {}
         }
         hub.tick();
@@ -305,7 +364,7 @@ async fn run(
 }
 
 fn forward(peers: &mut [Peer], q: Quality, f: Result<Arc<Frame>, broadcast::error::RecvError>) {
-    let viewers = peers.iter_mut().filter(|p| p.quality == q);
+    let viewers = peers.iter_mut().filter(|p| p.feed == Feed::Live(q));
     match f {
         Ok(frame) => viewers.for_each(|p| p.write(&frame)),
         // Fell behind: drop to the next keyframe rather than show corruption.

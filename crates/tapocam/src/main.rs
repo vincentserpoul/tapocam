@@ -8,7 +8,9 @@ mod events;
 mod http;
 mod media;
 mod onvif;
+mod playback;
 mod rtc;
+mod tsdemux;
 
 use std::sync::Arc;
 
@@ -31,6 +33,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(Arc::clone(&events).run_onvif());
     tokio::spawn(Arc::clone(&events).run_clock_sync());
     let state = Arc::new(http::AppState {
+        cfg: Arc::clone(&cfg),
         camera,
         signaling,
         events: Arc::clone(&events),

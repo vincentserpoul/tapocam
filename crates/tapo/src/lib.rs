@@ -7,6 +7,8 @@
 mod client;
 pub mod crypto;
 mod error;
+pub mod stream;
 
 pub use client::{Client, Credentials, Request};
 pub use error::Error;
+pub use stream::{MediaSession, Part};

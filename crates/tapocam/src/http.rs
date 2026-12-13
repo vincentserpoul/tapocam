@@ -16,10 +16,11 @@ use tower_http::trace::TraceLayer;
 use crate::camera;
 use crate::events::{Event, Events};
 use crate::media::Quality;
-use crate::rtc::{SignalError, Signaling};
+use crate::rtc::{Feed, SignalError, Signaling};
 
 #[derive(Debug)]
 pub struct AppState {
+    pub cfg: Arc<crate::config::Config>,
     pub camera: tapo::Client,
     pub signaling: Signaling,
     pub events: Arc<Events>,
@@ -34,6 +35,7 @@ pub fn router(state: Arc<AppState>, web_dir: &str) -> Router {
         .route("/api/camera", post(camera_call))
         .route("/api/siren", post(siren))
         .route("/api/events", get(events))
+        .route("/api/recordings/download", get(download))
         .route("/api/events/live", get(events_live))
         .fallback_service(
             ServeDir::new(web_dir)
@@ -71,6 +73,10 @@ impl From<tapo::Error> for ApiError {
 #[derive(Debug, Deserialize)]
 struct WebrtcQuery {
     quality: Option<Quality>,
+    /// Set for SD playback (unix seconds).
+    start: Option<u64>,
+    end: Option<u64>,
+    speed: Option<u32>,
 }
 
 /// WHEP-style: the body is the browser's SDP offer, the response its answer.
@@ -79,9 +85,17 @@ async fn webrtc(
     Query(q): Query<WebrtcQuery>,
     offer: String,
 ) -> Result<Response, ApiError> {
+    let feed = match (q.start, q.end) {
+        (Some(start), Some(end)) if end > start => Feed::Playback {
+            start,
+            end,
+            speed: q.speed.unwrap_or(1).clamp(1, 16),
+        },
+        _ => Feed::Live(q.quality.unwrap_or(Quality::Sd)),
+    };
     let answer = s
         .signaling
-        .answer(&offer, q.quality.unwrap_or(Quality::Sd))
+        .answer(&offer, feed)
         .await
         .map_err(|e| match e {
             SignalError::Offer(m) => ApiError(StatusCode::BAD_REQUEST, m),
@@ -152,4 +166,52 @@ async fn siren(State(s): Shared, Json(b): Json<Siren>) -> Result<Json<Value>, Ap
             .call_do(json!({"msg_alarm":{"manual_msg_alarm":{"action":action}}}))
             .await?,
     ))
+}
+
+#[derive(Debug, Deserialize)]
+struct DownloadQuery {
+    start: u64,
+    end: u64,
+}
+
+/// The original recording (HEVC + G.711 in MPEG-TS), streamed as it downloads.
+async fn download(State(s): Shared, Query(q): Query<DownloadQuery>) -> Result<Response, ApiError> {
+    if q.end <= q.start || q.end.saturating_sub(q.start) > 6 * 3600 {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "bad range".into()));
+    }
+    let mut session = tapo::MediaSession::connect(&s.cfg.camera, &s.cfg.password).await?;
+    session
+        .request(crate::playback::download_request(q.start, q.end))
+        .await?;
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<axum::body::Bytes, std::io::Error>>(16);
+    tokio::spawn(async move {
+        while let Some(part) = session.recv().await {
+            let Ok(part) = part else { break };
+            if part
+                .json()
+                .and_then(|j| j.pointer("/params/status").cloned())
+                .is_some_and(|v| v == "finished")
+            {
+                break;
+            }
+            if let (Some(sess), Some(seq)) = (part.session, part.seq)
+                && session.ack(sess, seq).await.is_err()
+            {
+                break;
+            }
+            if part.mime == "video/mp2t" && tx.send(Ok(part.data.into())).await.is_err() {
+                break;
+            }
+        }
+    });
+    let body = axum::body::Body::from_stream(tokio_stream::wrappers::ReceiverStream::new(rx));
+    let name = format!("attachment; filename=\"tapocam-{}.ts\"", q.start);
+    Ok((
+        [
+            ("content-type", "video/mp2t".to_owned()),
+            ("content-disposition", name),
+        ],
+        body,
+    )
+        .into_response())
 }

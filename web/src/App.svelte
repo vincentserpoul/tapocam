@@ -4,9 +4,11 @@ import EventsPanel from "./lib/EventsPanel.svelte";
 import { kindLabel } from "./lib/kinds";
 import Pad from "./lib/Pad.svelte";
 import { canHevc, Player, type Quality, type Stats } from "./lib/player";
+import RecordingsPanel from "./lib/RecordingsPanel.svelte";
 import SettingsPanel from "./lib/SettingsPanel.svelte";
 
-type Panel = "settings" | "events" | null;
+type Panel = "settings" | "events" | "recordings" | null;
+type Playback = { start: number; end: number; speed: number; t0: number; pos: number; paused: boolean };
 
 let video: HTMLVideoElement;
 let player: Player | undefined;
@@ -28,8 +30,12 @@ let hideTimer: ReturnType<typeof setTimeout>;
 const FOV_X = 90;
 const FOV_Y = 50;
 
+let pb = $state<Playback | null>(null);
+let pbTimer: ReturnType<typeof setInterval> | undefined;
+
 function connect() {
-  player?.start(quality === "hd" && hevc ? "hd" : "sd");
+  if (pb && !pb.paused) player?.start({ start: Math.floor(pb.pos), end: pb.end, speed: pb.speed });
+  else if (!pb) player?.start({ quality: quality === "hd" && hevc ? "hd" : "sd" });
 }
 
 $effect(() => {
@@ -108,7 +114,7 @@ function down(e: PointerEvent) {
 }
 function up(e: PointerEvent) {
   poke();
-  if (!drag) return;
+  if (!drag || pb) return;
   const r = video.getBoundingClientRect();
   const dx = e.clientX - drag.x;
   const dy = e.clientY - drag.y;
@@ -117,6 +123,7 @@ function up(e: PointerEvent) {
   ptzMove((-dx / r.width) * FOV_X, (dy / r.height) * FOV_Y).catch((err) => error(err.message));
 }
 function dbl(e: MouseEvent) {
+  if (pb) return;
   const r = video.getBoundingClientRect();
   const px = (e.clientX - r.left) / r.width - 0.5;
   const py = (e.clientY - r.top) / r.height - 0.5;
@@ -145,6 +152,36 @@ function key(e: KeyboardEvent) {
 }
 
 const live = $derived(conn === "connected");
+
+/** Starts SD playback at `start` (unix s); position advances with the clock. */
+function play(start: number, end: number, speed = pb?.speed ?? 1) {
+  pb = { start, end, speed, t0: performance.now(), pos: start, paused: false };
+  clearInterval(pbTimer);
+  pbTimer = setInterval(() => {
+    if (!pb || pb.paused || conn !== "connected") return;
+    pb.pos = Math.min(pb.end, pb.pos + 0.25 * pb.speed);
+    if (pb.pos >= pb.end) backToLive();
+  }, 250);
+  if (window.innerWidth < 1100) panel = null;
+  connect();
+}
+
+function backToLive() {
+  clearInterval(pbTimer);
+  pb = null;
+  connect();
+}
+
+function togglePause() {
+  if (!pb) return;
+  pb.paused = !pb.paused;
+  if (pb.paused) player?.stop();
+  else connect();
+}
+
+const jump = (s: number) => pb && play(Math.max(pb.start - 86400, Math.min(pb.end - 1, pb.pos + s)), pb.end);
+const clock = (t: number) =>
+  new Date(t * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 </script>
 
 <svelte:window onkeydown={key} onmousemove={poke} />
@@ -168,7 +205,11 @@ const live = $derived(conn === "connected");
     {/if}
 
     <header class="top">
-      <span class="pill" class:live>{live ? "LIVE" : "…"}</span>
+      {#if pb}
+        <span class="pill pb">▶ {clock(pb.pos)} · {pb.speed}×</span>
+      {:else}
+        <span class="pill" class:live>{live ? "LIVE" : "…"}</span>
+      {/if}
       {#if showStats && stats}
         <span class="pill mono"
           >{stats.codec} {stats.width}×{stats.height} · {stats.fps} fps · {stats.kbps} kb/s · buf
@@ -183,7 +224,9 @@ const live = $derived(conn === "connected");
       </button>
     {/if}
 
-    <div class="pad-slot"><Pad onerror={error} /></div>
+    {#if !pb}
+      <div class="pad-slot"><Pad onerror={error} /></div>
+    {/if}
 
     <nav class="rail" aria-label="Controls">
       {#if hevc}
@@ -218,6 +261,17 @@ const live = $derived(conn === "connected");
       </button>
       <button
         type="button"
+        class:on={panel === "recordings"}
+        onclick={() => (panel = panel === "recordings" ? null : "recordings")}
+        aria-label="Recordings"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <path d="M10 9.5v5l4-2.5z" />
+        </svg>
+      </button>
+      <button
+        type="button"
         class:on={panel === "settings"}
         onclick={() => (panel = panel === "settings" ? null : "settings")}
         aria-label="Settings"
@@ -239,6 +293,22 @@ const live = $derived(conn === "connected");
       </button>
     </nav>
 
+    {#if pb}
+      <div class="pbbar">
+        <button type="button" onclick={() => jump(-30)} aria-label="Back 30 seconds">−30s</button>
+        <button type="button" class="big" onclick={togglePause} aria-label={pb.paused ? "Play" : "Pause"}>
+          {pb.paused ? "▶" : "❚❚"}
+        </button>
+        <button type="button" onclick={() => jump(30)} aria-label="Forward 30 seconds">+30s</button>
+        {#each [1, 2, 4, 8] as sp (sp)}
+          <button type="button" class:on={pb.speed === sp} onclick={() => pb && play(Math.floor(pb.pos), pb.end, sp)}>
+            {sp}×
+          </button>
+        {/each}
+        <button type="button" class="live-btn" onclick={backToLive}>Live</button>
+      </div>
+    {/if}
+
     {#if toast}
       <div class="toast" role="alert">{toast}</div>
     {/if}
@@ -247,12 +317,14 @@ const live = $derived(conn === "connected");
   {#if panel}
     <aside class="panel">
       <header>
-        <h2>{panel === "settings" ? "Camera settings" : "Events"}</h2>
+        <h2>{{ settings: "Camera settings", events: "Events", recordings: "Recordings" }[panel]}</h2>
         <button type="button" class="close" onclick={() => (panel = null)} aria-label="Close">✕</button>
       </header>
       <div class="scroll">
         {#if panel === "settings"}
           <SettingsPanel onerror={error} />
+        {:else if panel === "recordings"}
+          <RecordingsPanel {hevc} onplay={play} onerror={error} />
         {:else}
           <EventsPanel live={liveEvents} />
         {/if}
