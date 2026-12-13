@@ -138,7 +138,11 @@ async fn camera_call(
         .into_iter()
         .map(|c| tapo::Request::new(c.method, c.params))
         .collect();
-    let out = s.camera.call_many(&reqs).await?;
+    let out = s
+        .camera
+        .call_many(&reqs)
+        .await
+        .inspect_err(|e| tracing::warn!(error = %e, "camera call failed"))?;
     Ok(Json(
         out.into_iter()
             .map(|r| match r {
