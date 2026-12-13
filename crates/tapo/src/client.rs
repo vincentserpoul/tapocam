@@ -12,8 +12,10 @@ use crate::crypto::{self, SessionCipher};
 /// The control API always logs in as `admin`; the password is the cloud
 /// account's (or, with Third-Party Compatibility on, the camera account's).
 const ADMIN: &str = "admin";
-/// `error_code` meaning "session expired": the only case where we log in again.
+/// `error_code`s after which we log in again (once per call):
+/// session expired, and session keys replaced by another client's login.
 const SESSION_EXPIRED: i64 = -40401;
+const SESSION_REPLACED: i64 = -40210;
 
 fn str_at<'a>(v: &'a Value, ptr: &str) -> Option<&'a str> {
     v.pointer(ptr).and_then(Value::as_str)
@@ -166,10 +168,10 @@ impl Client {
             let Some(s) = guard.as_mut() else { continue };
             match self.send(s, inner).await {
                 Err(Error::Device {
-                    code: SESSION_EXPIRED,
+                    code: code @ (SESSION_EXPIRED | SESSION_REPLACED),
                     ..
                 }) if !retried => {
-                    debug!("session expired, logging in again");
+                    debug!(code, "session no longer valid, logging in again");
                     *guard = None;
                     retried = true;
                 }
