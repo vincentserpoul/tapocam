@@ -20,10 +20,11 @@ pub struct Config {
     /// WebRTC UDP port: one socket shared by all viewers.
     #[arg(long, env = "TAPOCAM_UDP_PORT", default_value_t = 8189)]
     pub udp_port: u16,
-    /// IP announced to browsers as the WebRTC candidate. Defaults to the
-    /// address this host uses to reach the camera (its LAN address).
-    #[arg(long, env = "TAPOCAM_ICE_IP")]
-    pub ice_ip: Option<IpAddr>,
+    /// IPs announced to browsers as WebRTC candidates (comma separated).
+    /// Defaults to the address this host uses to reach the camera (its LAN
+    /// address) plus its Tailscale address when it has one.
+    #[arg(long, env = "TAPOCAM_ICE_IP", value_delimiter = ',')]
+    pub ice_ip: Vec<IpAddr>,
     /// Built PWA to serve.
     #[arg(long, env = "TAPOCAM_WEB_DIR", default_value = "web/dist")]
     pub web_dir: String,
@@ -59,16 +60,40 @@ pub struct Config {
 
 impl Config {
     /// The configured ICE IP, or the local address routed towards the camera.
-    pub fn ice_ip(&self) -> std::io::Result<IpAddr> {
-        if let Some(ip) = self.ice_ip {
-            return Ok(ip);
+    pub fn ice_ips(&self) -> std::io::Result<Vec<IpAddr>> {
+        if !self.ice_ip.is_empty() {
+            return Ok(self.ice_ip.clone());
         }
-        let probe = UdpSocket::bind("0.0.0.0:0")?;
-        probe.connect((self.camera.as_str(), 554))?;
-        Ok(probe.local_addr()?.ip())
+        let mut ips = vec![route_source((self.camera.as_str(), 554))?];
+        // Tailscale's resolver address is only routed when this host is on a tailnet.
+        if let Ok(ts) = route_source(("100.100.100.100", 53))
+            && is_tailscale(ts)
+            && !ips.contains(&ts)
+        {
+            ips.push(ts);
+        }
+        Ok(ips)
     }
 
     pub fn rtsp_url(&self, stream: crate::media::Quality) -> String {
         format!("rtsp://{}:554/{}", self.camera, stream.path())
+    }
+}
+
+/// The local address the kernel would use to reach `target`.
+fn route_source(target: impl std::net::ToSocketAddrs) -> std::io::Result<IpAddr> {
+    let probe = UdpSocket::bind("0.0.0.0:0")?;
+    probe.connect(target)?;
+    Ok(probe.local_addr()?.ip())
+}
+
+/// Tailscale hands out addresses from the CGNAT range 100.64.0.0/10.
+const fn is_tailscale(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, _, _] = v4.octets();
+            a == 100 && (b & 0xC0) == 64
+        }
+        IpAddr::V6(_) => false,
     }
 }

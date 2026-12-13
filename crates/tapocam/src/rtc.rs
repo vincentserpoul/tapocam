@@ -44,7 +44,7 @@ pub struct NewPeer {
 #[derive(Debug, Clone)]
 pub struct Signaling {
     tx: mpsc::Sender<NewPeer>,
-    local: SocketAddr,
+    locals: Vec<SocketAddr>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -69,9 +69,11 @@ impl Signaling {
                 .set_ice_lite(true)
                 .build(Instant::now()),
         );
-        let cand =
-            Candidate::host(self.local, "udp").map_err(|e| SignalError::Offer(e.to_string()))?;
-        rtc.add_local_candidate(cand);
+        for local in &self.locals {
+            let cand =
+                Candidate::host(*local, "udp").map_err(|e| SignalError::Offer(e.to_string()))?;
+            rtc.add_local_candidate(cand);
+        }
         let answer = rtc
             .sdp_api()
             .accept_offer(offer)
@@ -97,7 +99,13 @@ struct Peer {
     audio: Option<(Mid, Pt)>,
     waiting_key: bool,
     connected: bool,
+    created: Instant,
 }
+
+/// A viewer that has not connected by then never will (unreachable candidate).
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
+type Sockets = [(SocketAddr, Arc<UdpSocket>)];
 
 impl Drop for Peer {
     fn drop(&mut self) {
@@ -160,19 +168,38 @@ impl Peer {
         }
     }
 
+    /// Gives up on a viewer whose UDP path never worked.
+    fn timed_out(&mut self) -> bool {
+        if self.connected || self.created.elapsed() <= CONNECT_TIMEOUT {
+            return false;
+        }
+        warn!(
+            id = self.id,
+            "viewer never connected (no UDP path to the hub?)"
+        );
+        self.rtc.disconnect();
+        true
+    }
+
+    fn ice(&mut self, state: IceConnectionState) {
+        info!(id = self.id, ?state, "viewer ICE");
+        if state == IceConnectionState::Disconnected {
+            self.rtc.disconnect();
+        }
+    }
+
     /// Runs str0m until it wants to wait; returns when it next needs a tick.
-    async fn drive(&mut self, socket: &UdpSocket) -> Instant {
+    async fn drive(&mut self, sockets: &Sockets) -> Instant {
         loop {
             if !self.rtc.is_alive() {
                 return Instant::now();
             }
+            if self.timed_out() {
+                continue;
+            }
             match self.rtc.poll_output() {
                 Ok(Output::Timeout(t)) => return t,
-                Ok(Output::Transmit(t)) => {
-                    if let Err(e) = socket.send_to(&t.contents, t.destination).await {
-                        debug!(error = %e, "udp send failed");
-                    }
-                }
+                Ok(Output::Transmit(t)) => transmit(sockets, &t).await,
                 Ok(Output::Event(e)) => self.event(e),
                 Err(e) => {
                     warn!(error = %e, "peer failed");
@@ -188,9 +215,7 @@ impl Peer {
     )]
     fn event(&mut self, e: Event) {
         match e {
-            Event::IceConnectionStateChange(IceConnectionState::Disconnected) => {
-                self.rtc.disconnect();
-            }
+            Event::IceConnectionStateChange(state) => self.ice(state),
             Event::MediaAdded(m) => self.pick(m.mid, m.kind),
             // The browser only sends audio while push-to-talk is held.
             Event::MediaData(d) if Some(d.mid) == self.audio.map(|(m, _)| m) => {
@@ -214,21 +239,65 @@ async fn recv(
     }
 }
 
-/// Binds the shared socket and spawns the loop.
+/// Binds one socket per announced address and spawns the loop.
 pub async fn start(cfg: Arc<Config>) -> std::io::Result<Signaling> {
-    let local = SocketAddr::new(cfg.ice_ip()?, cfg.udp_port);
-    let socket = UdpSocket::bind(local).await?;
-    info!(%local, "WebRTC socket bound");
+    let mut sockets = Vec::new();
+    for (i, ip) in cfg.ice_ips()?.into_iter().enumerate() {
+        let local = SocketAddr::new(ip, cfg.udp_port);
+        match UdpSocket::bind(local).await {
+            Ok(s) => {
+                info!(%local, "WebRTC socket bound");
+                sockets.push((local, Arc::new(s)));
+            }
+            // The first (LAN) address is required; extra ones are best effort.
+            Err(e) if i == 0 => return Err(e),
+            Err(e) => warn!(%local, error = %e, "WebRTC socket not bound"),
+        }
+    }
+    let locals = sockets.iter().map(|(a, _)| *a).collect();
     let (tx, rx) = mpsc::channel(8);
-    tokio::spawn(run(socket, local, rx, cfg));
-    Ok(Signaling { tx, local })
+    tokio::spawn(run(sockets, rx, cfg));
+    Ok(Signaling { tx, locals })
+}
+
+/// Sends from the socket bound to the address str0m chose.
+async fn transmit(sockets: &Sockets, t: &str0m::net::Transmit) {
+    let Some((_, socket)) = sockets
+        .iter()
+        .find(|(a, _)| *a == t.source)
+        .or(sockets.first())
+    else {
+        return;
+    };
+    if let Err(e) = socket.send_to(&t.contents, t.destination).await {
+        debug!(error = %e, "udp send failed");
+    }
+}
+
+type Datagram = (Vec<u8>, SocketAddr, SocketAddr);
+
+async fn receive(socket: Arc<UdpSocket>, local: SocketAddr, tx: mpsc::Sender<Datagram>) {
+    loop {
+        let mut buf = vec![0_u8; 2000];
+        match socket.recv_from(&mut buf).await {
+            Ok((n, source)) => {
+                buf.truncate(n);
+                if tx.send((buf, source, local)).await.is_err() {
+                    return;
+                }
+            }
+            Err(e) => {
+                warn!(%local, error = %e, "udp recv failed");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+    }
 }
 
 type FrameRx = Option<broadcast::Receiver<Arc<Frame>>>;
 
 struct Hub {
-    socket: UdpSocket,
-    local: SocketAddr,
+    sockets: Vec<(SocketAddr, Arc<UdpSocket>)>,
     cfg: Arc<Config>,
     sources: HashMap<Quality, Arc<Source>>,
     peers: Vec<Peer>,
@@ -244,7 +313,7 @@ impl Hub {
     async fn drive(&mut self) -> Instant {
         let mut deadline = Instant::now() + Duration::from_millis(100);
         for p in &mut self.peers {
-            deadline = deadline.min(p.drive(&self.socket).await);
+            deadline = deadline.min(p.drive(&self.sockets).await);
         }
         let before = self.peers.len();
         self.peers.retain(|p| p.rtc.is_alive());
@@ -304,6 +373,7 @@ impl Hub {
             audio: None,
             waiting_key: true,
             connected: false,
+            created: Instant::now(),
         });
     }
 
@@ -313,14 +383,14 @@ impl Hub {
         }
     }
 
-    fn udp(&mut self, buf: &[u8], source: SocketAddr) {
+    fn udp(&mut self, buf: &[u8], source: SocketAddr, destination: SocketAddr) {
         let Ok(contents) = buf.try_into() else { return };
         let input = Input::Receive(
             Instant::now(),
             Receive {
                 proto: Protocol::Udp,
                 source,
-                destination: self.local,
+                destination,
                 contents,
             },
         );
@@ -343,8 +413,7 @@ impl Hub {
 }
 
 async fn run(
-    socket: UdpSocket,
-    local: SocketAddr,
+    sockets: Vec<(SocketAddr, Arc<UdpSocket>)>,
     mut new_peers: mpsc::Receiver<NewPeer>,
     cfg: Arc<Config>,
 ) {
@@ -354,9 +423,12 @@ async fn run(
         .collect();
     let (playback_tx, mut playback_rx) = mpsc::channel(256);
     let cfg_for_talk = Arc::clone(&cfg);
+    let (udp_tx, mut udp_rx) = mpsc::channel(1024);
+    for (local, s) in &sockets {
+        tokio::spawn(receive(Arc::clone(s), *local, udp_tx.clone()));
+    }
     let mut hub = Hub {
-        socket,
-        local,
+        sockets,
         cfg,
         sources,
         peers: Vec::new(),
@@ -367,16 +439,12 @@ async fn run(
         talk: crate::talk::start(Arc::clone(&cfg_for_talk)),
     };
 
-    let mut buf = vec![0_u8; 2000];
     loop {
         let deadline = hub.drive().await;
         hub.sync_sources().await;
         tokio::select! {
             Some(np) = new_peers.recv() => hub.admit(np),
-            r = hub.socket.recv_from(&mut buf) => match r {
-                Ok((n, source)) => hub.udp(buf.get(..n).unwrap_or_default(), source),
-                Err(e) => warn!(error = %e, "udp recv failed"),
-            },
+            Some((buf, source, local)) = udp_rx.recv() => hub.udp(&buf, source, local),
             f = recv(&mut hub.sd) => forward(&mut hub.peers, Quality::Sd, f),
             f = recv(&mut hub.hd) => forward(&mut hub.peers, Quality::Hd, f),
             Some((id, f)) = playback_rx.recv() => hub.playback_frame(id, &f),
