@@ -1,8 +1,10 @@
 // Offline shell only: the app is useless without the hub, so API calls are
 // never cached. Hashed assets are cached on first use.
-const CACHE = "tapocam-v1";
+const CACHE = "tapocam-v2";
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/manifest.webmanifest", "/icon.svg"])));
+  // One by one, ignoring failures: "/" redirects to the login when signed out.
+  const shell = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled(shell.map((u) => c.add(u)))));
   self.skipWaiting();
 });
 self.addEventListener("activate", (e) => {

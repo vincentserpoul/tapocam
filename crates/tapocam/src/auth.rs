@@ -199,8 +199,10 @@ pub async fn guard(State(auth): State<Option<Arc<Auth>>>, req: Request, next: Ne
     let open = path.starts_with("/auth/")
         || path == "/api/health"
         || path == "/manifest.webmanifest"
-        || path == "/icon.svg"
-        || path == "/sw.js";
+        || path == "/sw.js"
+        // Manifest icons are fetched without cookies.
+        || ((path.starts_with("/icon") || path == "/apple-touch-icon.png")
+            && path.rfind('/') == Some(0));
     if open || auth.user(req.headers()).await.is_some() {
         return next.run(req).await;
     }
