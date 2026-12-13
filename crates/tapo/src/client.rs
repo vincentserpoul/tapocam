@@ -154,18 +154,17 @@ impl Client {
         }
     }
 
-    /// Sends several calls in one round-trip. The outer result fails only if
-    /// the transport does; each call has its own result.
-    pub async fn call_many(&self, reqs: &[Request]) -> Result<Vec<Result<Value, Error>>, Error> {
-        let inner = json!({"method":"multipleRequest","params":{"requests":reqs}});
+    /// Sends one inner request as is (no `multipleRequest` wrapper) and
+    /// returns the decrypted reply. Logs in again once if the session expired.
+    pub async fn exchange(&self, inner: &Value) -> Result<Value, Error> {
         let mut guard = self.session.lock().await;
         let mut retried = false;
-        let out = loop {
+        loop {
             if guard.is_none() {
                 *guard = Some(self.login().await?);
             }
             let Some(s) = guard.as_mut() else { continue };
-            match self.send(s, &inner).await {
+            match self.send(s, inner).await {
                 Err(Error::Device {
                     code: SESSION_EXPIRED,
                     ..
@@ -174,9 +173,34 @@ impl Client {
                     *guard = None;
                     retried = true;
                 }
-                other => break other?,
+                other => return other,
             }
-        };
+        }
+    }
+
+    /// Legacy `{"method":"do", ...}` commands (motor moves, manual alarm):
+    /// the firmware only accepts them outside `multipleRequest`.
+    pub async fn call_do(&self, body: Value) -> Result<Value, Error> {
+        let mut inner = json!({"method": "do"});
+        if let (Some(dst), Value::Object(src)) = (inner.as_object_mut(), body) {
+            dst.extend(src);
+        }
+        let out = self.exchange(&inner).await?;
+        match i64_at(&out, "/error_code") {
+            Some(0) | None => Ok(out),
+            Some(code) => Err(Error::Device {
+                method: "do".into(),
+                code,
+            }),
+        }
+    }
+
+    /// Sends several calls in one round-trip. The outer result fails only if
+    /// the transport does; each call has its own result.
+    pub async fn call_many(&self, reqs: &[Request]) -> Result<Vec<Result<Value, Error>>, Error> {
+        let out = self
+            .exchange(&json!({"method":"multipleRequest","params":{"requests":reqs}}))
+            .await?;
         let responses = out
             .pointer("/result/responses")
             .and_then(Value::as_array)

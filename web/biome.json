@@ -1,0 +1,7 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": { "includes": ["src/**", "public/sw.js", "*.ts"] },
+  "formatter": { "indentStyle": "space", "lineWidth": 120 },
+  "linter": { "rules": { "recommended": true } },
+  "html": { "formatter": { "enabled": true }, "experimentalFullSupportEnabled": true }
+}

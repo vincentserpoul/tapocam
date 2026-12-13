@@ -45,6 +45,23 @@ machete:
 probe METHOD PARAMS="{}" HOST="192.168.50.240":
     set -a && . ./.env && set +a && cargo run -q -p tapo --example probe -- {{ HOST }} {{ METHOD }} '{{ PARAMS }}'
 
+# Run the hub against the camera (credentials from .env), serving web/dist
+run:
+    set -a && . ./.env && set +a && cargo run -p tapocam
+
+web-install:
+    cd web && npm ci
+
+# Vite dev server with hot reload, proxying /api to `just run`
+web-dev:
+    cd web && npm run dev
+
+web-build:
+    cd web && npm run build
+
+web-lint:
+    cd web && npx biome check . && npx svelte-check --tsconfig ./tsconfig.app.json
+
 dev: check clippy test
 
-ci: fmt-check clippy test doc-check deny audit machete
+ci: fmt-check clippy test doc-check deny audit machete web-lint

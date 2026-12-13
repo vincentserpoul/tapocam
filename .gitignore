@@ -13,3 +13,4 @@
 !.env.example
 *.log
 *.profraw
+/data/

@@ -1,0 +1,35 @@
+[package]
+name = "tapocam"
+description = "Tapo camera hub: WebRTC live view, PTZ, events and SD playback for a PWA"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+tapo = { path = "../tapo" }
+
+axum = "0.8.9"
+base64.workspace = true
+clap.workspace = true
+futures-util = "0.3.34"
+rand.workspace = true
+reqwest.workspace = true
+retina = { version = "0.4.22", features = ["h265"] }
+serde.workspace = true
+serde_json.workspace = true
+sha1 = "0.11.0"
+str0m = { version = "0.26.0", default-features = false, features = ["aws-lc-rs"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "net", "signal"] }
+tokio-stream = { version = "0.1.19", features = ["sync"] }
+tower-http = { version = "0.7.1", features = ["fs", "trace"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url = "2.5.7"
+
+[lints]
+workspace = true
