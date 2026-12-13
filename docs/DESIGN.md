@@ -50,12 +50,23 @@ H.265 in its WebRTC SDP (Chrome or Android with a hardware decoder, Safari).
 The hub keeps one RTSP session per stream however many viewers there are, and
 fans the packets out.
 
-## Phases
+## Protocol notes (verified on the C260, fw 1.3.2)
 
-1. ✅ Probe and `tapo` crate: secure login, encrypted calls, crypto test vectors.
-2. Hub skeleton: axum, config (figment, env), REST for camera settings and PTZ, static PWA.
-3. Live view: retina ──► str0m, H.264 first, then HEVC and audio; PWA player with PTZ gestures.
-4. Events: ONVIF PullPoint, debounce, snapshot, ntfy with the snapshot attached, PWA timeline.
-5. SD card: recording search by day, playback and scrub, download, delete.
-6. Push-to-talk.
-7. Packaging: Dockerfile, GHCR release workflow, archbtw `svc/tapocam` module (separate change).
+- **Control API:** `encrypt_type` 3. Session key `lsk`/`ivb` = SHA-256(label + cnonce + nonce + SHA-256(cnonce + hashedPw + nonce))[:16]. The `Tapo_tag` header binds the exact body and `Seq`.
+- **Unsupported or unknown here:** `setClockStatus`, `setAudioConfig`, `moveMotorStep`/`relativeMove`, and any per-clip SD delete method. Use `setSpeakerVolume`, `setMicrophoneVolume`, `getAlertConfig`/`setAlertConfig`, and ONVIF `SetSystemDateAndTime`.
+- **ONVIF events:** topics `CellMotionDetector/Motion` (IsMotion), `PeopleDetector/People` (IsPeople), `TamperDetector`, `LineCrossDetector`, `TPSmartEventDetector`.
+- **Media port 8800:**
+  - Digest auth with the upper-hex SHA-256 password, then `Key-Exchange` nonce. AES key = MD5(nonce:hashedPw), IV = MD5(user:nonce). JSON parts are plaintext; `video/mp2t` parts are encrypted.
+  - A `download` streams a range as fast as acked (window 50).
+  - `talk` (`half_duplex`) takes plaintext `audio/mp2t` parts (stream type 0x90, PCMA).
+- **Recordings:** one-minute files, 4K HEVC at ~1.4 Mbit/s plus G.711, regardless of channel. `searchDetectionList` gives detection spans for the timeline.
+
+## Status
+
+1. ✅ Probe and `tapo` crate.
+2. ✅ Hub: axum, config, control passthrough with allowlist, PWA serving.
+3. ✅ Live view: H.264 720p and HEVC 4K passthrough, G.711 audio, PTZ gestures.
+4. ✅ Events: ONVIF PullPoint, merging, log, SSE, ntfy, camera clock sync.
+5. ✅ SD card: timeline, paced WebRTC playback at 1–8×, download. Per-clip delete is not exposed by the camera.
+6. ✅ Push-to-talk (session flow verified; audibility to be confirmed by ear).
+7. ✅ Packaging: distroless image (40 MB), CI and release workflows, archbtw module proposal in `deploy/`.

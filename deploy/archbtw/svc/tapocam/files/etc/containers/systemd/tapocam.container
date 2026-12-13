@@ -1,0 +1,37 @@
+# svc/tapocam — Tapo C260 hub: WebRTC live view, PTZ, events to ntfy, SD playback.
+[Unit]
+Description=tapocam camera hub
+Documentation=file:///opt/archbtw/modules/svc/tapocam/README.md
+OnFailure=ntfy-alert@%n.service
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=tapocam
+# Replace the digest with the one `just release` publishes.
+Image=ghcr.io/vincentserpoul/tapocam:0.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+# Host network: the srv bridge may not reach the LAN (podman.nft), and WebRTC
+# announces this host's LAN address on UDP 8189. HTTP stays on 127.0.0.1.
+Network=host
+Environment=TAPOCAM_CAMERA=192.168.50.240
+Environment=TAPOCAM_HTTP=127.0.0.1:8085
+Environment=TAPOCAM_UDP_PORT=8189
+Environment=TAPOCAM_NTFY_URL=http://127.0.0.1:2586/tapocam
+EnvironmentFile=/etc/containers/env/tapocam.env
+Volume=/srv/tapocam/data:/data
+User=65532:65532
+ReadOnly=yes
+Tmpfs=/tmp
+NoNewPrivileges=yes
+DropCapability=ALL
+
+[Service]
+Restart=on-failure
+RestartSec=15s
+# The first start pulls the image.
+TimeoutStartSec=900
+# SIGTERM releases the camera's ONVIF subscription slot (it has few).
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

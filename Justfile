@@ -65,3 +65,21 @@ web-lint:
 dev: check clippy test
 
 ci: fmt-check clippy test doc-check deny audit machete web-lint
+
+# Build the container image locally
+image TAG="tapocam:dev":
+    podman build -t {{ TAG }} .
+
+# Cut a release: bump the version, commit, and tag (push the tag to publish the image)
+release VERSION:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    V="{{ VERSION }}"; V="${V#v}"
+    [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid version '$V'"; exit 1; }
+    [ -z "$(git status --porcelain)" ] || { echo "Working tree is not clean."; exit 1; }
+    sed -i -E "0,/^version = \"[^\"]+\"$/s//version = \"$V\"/" Cargo.toml
+    cargo update --workspace --quiet
+    git add Cargo.toml Cargo.lock
+    git commit -m "chore(release): v$V"
+    git tag -a "v$V" -m "tapocam v$V"
+    echo "Push it to publish: git push origin main v$V"

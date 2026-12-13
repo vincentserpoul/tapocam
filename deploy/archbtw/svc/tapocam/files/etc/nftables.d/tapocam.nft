@@ -1,0 +1,7 @@
+# archbtw svc/tapocam — WebRTC media for viewers on the LAN. Tailnet viewers
+# arrive on tailscale0 (accepted by tailscale.nft) via the /32 subnet route.
+table inet filter {
+  chain input {
+    ip saddr @local4 udp dport 8189 accept
+  }
+}

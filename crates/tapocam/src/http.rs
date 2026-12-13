@@ -31,6 +31,7 @@ type Shared = State<Arc<AppState>>;
 pub fn router(state: Arc<AppState>, web_dir: &str) -> Router {
     let index = ServeFile::new(format!("{web_dir}/index.html"));
     Router::new()
+        .route("/api/health", get(|| async { "ok" }))
         .route("/api/webrtc", post(webrtc))
         .route("/api/camera", post(camera_call))
         .route("/api/siren", post(siren))
