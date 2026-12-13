@@ -21,8 +21,9 @@ good controls on a desktop and on an Android phone in landscape.
 ```
 
 Remote access: Tailscale. vsm-homelab advertises its own /32, and split DNS
-serves `home.serpoul.com`. The hub binds HTTP to 127.0.0.1; Caddy terminates
-TLS at `tapocam.home.serpoul.com`. The WebRTC UDP port is opened to the
+serves `home.<domain>`. The hub binds HTTP to 127.0.0.1; Caddy terminates
+TLS at `cam.home.<domain>`, and the hub signs users in with OIDC (Authelia).
+The WebRTC UDP port is opened to the
 trusted LAN in nftables. `tailscale0` is already accepted.
 
 ## Camera facts (probed 2026-12-13)
