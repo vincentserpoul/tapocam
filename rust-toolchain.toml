@@ -1,0 +1,5 @@
+# Single source of truth for the Rust version: CI and the Dockerfile install
+# from this file (`rustup toolchain install`), so bump it here and nowhere else.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt", "rust-src"]

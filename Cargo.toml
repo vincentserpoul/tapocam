@@ -1,0 +1,198 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+authors = ["VS"]
+license = "MIT"
+repository = "https://github.com/vincentserpoul/tapocam"
+
+[workspace.dependencies]
+aes = "0.9.4"
+base64 = "0.23.1"
+cbc = { version = "0.2.1", features = ["alloc"] }
+clap = { version = "4.6.10", features = ["derive", "env"] }
+hex = "0.4.3"
+rand = "0.10.0"
+reqwest = { version = "0.13.5", default-features = false, features = [
+  "json",
+  "rustls",
+] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = [
+  "macros",
+  "rt-multi-thread",
+  "sync",
+  "time",
+] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+[workspace.metadata.tools]
+cargo-audit = "0.23.0"
+cargo-deny = "0.22.0"
+cargo-edit = "0.13.14"
+cargo-machete = "0.10.1"
+cargo-nextest = "0.9.152"
+
+# -----------------------------------------------------------------------------
+# Profiles
+# -----------------------------------------------------------------------------
+[profile.dev]
+opt-level = 0
+debug = false # Improves compile times
+strip = "debuginfo"
+incremental = true
+codegen-units = 256
+
+[profile.test]
+opt-level = 0
+debug = true
+
+[profile.nextest]
+inherits = "test"
+debug = false
+strip = "debuginfo"
+
+[profile.release]
+# The hub is a long-running relay: tuned for throughput, not size.
+opt-level = 3
+debug = false
+lto = "fat"
+strip = "symbols"
+panic = "abort"
+codegen-units = 1
+
+# -----------------------------------------------------------------------------
+# Workspace lints
+# -----------------------------------------------------------------------------
+# Centralized lint configuration for all workspace crates.
+# Individual crates inherit these with: [lints] workspace = true
+#
+# Levels here are what you see while developing. `just clippy` and CI add
+# `-D warnings`, which turns every "warn" below into an error, so warnings
+# never block a local build or a release but cannot be merged either.
+# Run `just clippy-fix` to auto-fix most issues.
+# -----------------------------------------------------------------------------
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+unreachable_code = "deny"
+unused_imports = "warn"
+ambiguous_negative_literals = "warn"
+missing_debug_implementations = "warn"
+redundant_imports = "warn"
+redundant_lifetimes = "warn"
+trivial_numeric_casts = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+unused_lifetimes = "warn"
+
+[workspace.lints.clippy]
+# `correctness` is left at its default level (deny).
+cargo = { level = "warn", priority = -1 }
+complexity = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+# nursery = { level = "warn", priority = -1 }  # optional, might cause more false positives
+
+# --- Security / Correctness (deny) ---
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+todo = "warn"
+fallible_impl_from = "deny"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+cast_precision_loss = "deny"
+float_arithmetic = "deny"
+indexing_slicing = "deny"
+
+# --- Compliance / Auditability ---
+print_stdout = "deny"
+print_stderr = "deny"
+dbg_macro = "deny"
+
+# --- Code quality (warn) ---
+cognitive_complexity = { level = "warn", priority = 0 }
+missing_const_for_fn = "warn"
+redundant_pub_crate = "warn"
+use_self = "warn"
+wildcard_enum_match_arm = "warn"
+single_match_else = "warn"
+doc_markdown = "warn"
+needless_raw_string_hashes = "warn"
+redundant_clone = "warn"
+
+# --- Allowed (too noisy or false positives) ---
+cargo_common_metadata = "allow" # Internal crates, not published to crates.io
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+missing_docs_in_private_items = "allow"
+blanket_clippy_restriction_lints = "allow"
+implicit_return = "allow"
+question_mark_used = "allow"
+single_call_fn = "allow"
+min_ident_chars = "allow"
+pub_with_shorthand = "allow"
+separated_literal_suffix = "allow"
+self_named_module_files = "allow"
+mod_module_files = "allow"
+multiple_crate_versions = "allow"
+std_instead_of_core = "allow"
+std_instead_of_alloc = "allow"
+exhaustive_enums = "allow"
+exhaustive_structs = "allow"
+as_conversions = "allow"
+pattern_type_mismatch = "allow"
+ref_patterns = "allow"
+pub_use = "allow"
+absolute_paths = "allow"
+return_self_not_must_use = "allow"
+wildcard_in_or_patterns = "allow"
+significant_drop_tightening = "allow"
+too_many_arguments = "allow"
+too_many_lines = "allow"
+option_if_let_else = "allow"
+match_same_arms = "allow"
+match_wildcard_for_single_variants = "allow"
+
+# These lints are from the `restriction` lint group and prevent specific
+# constructs being used in source code in order to drive up consistency,
+# quality, and brevity
+allow_attributes_without_reason = "warn"
+as_pointer_underscore = "warn"
+assertions_on_result_states = "warn"
+clone_on_ref_ptr = "warn"
+deref_by_slicing = "warn"
+disallowed_script_idents = "warn"
+empty_drop = "warn"
+empty_enum_variants_with_brackets = "warn"
+empty_structs_with_brackets = "warn"
+fn_to_numeric_cast_any = "warn"
+if_then_some_else_none = "warn"
+map_err_ignore = "warn"
+redundant_type_annotations = "warn"
+renamed_function_params = "warn"
+semicolon_outside_block = "warn"
+# string_to_string removed in recent clippy — implicit_clone covers it
+undocumented_unsafe_blocks = "warn"
+unnecessary_safety_comment = "warn"
+unnecessary_safety_doc = "warn"
+unneeded_field_pattern = "warn"
+unused_result_ok = "warn"
+
+# May cause issues with structured logging otherwise.
+literal_string_with_formatting_args = "allow"

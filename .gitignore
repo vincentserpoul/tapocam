@@ -1,0 +1,15 @@
+/target/
+/web/node_modules/
+/web/dist/
+/coverage/
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+# Secrets: camera credentials, ntfy token
+.env
+.env.*
+!.env.example
+*.log
+*.profraw
