@@ -96,6 +96,7 @@ struct Peer {
     video: Option<(Mid, Pt)>,
     audio: Option<(Mid, Pt)>,
     waiting_key: bool,
+    connected: bool,
 }
 
 impl Drop for Peer {
@@ -129,12 +130,17 @@ impl Peer {
     }
 
     fn write(&mut self, f: &Frame) {
+        // Frames written before DTLS is up are lost: keep waiting for a
+        // keyframe until the peer can actually receive one.
+        if !self.connected {
+            return;
+        }
+        let video = matches!(f.codec, Codec::H264 | Codec::H265);
         let (slot, clock) = match f.codec {
             Codec::H264 | Codec::H265 => {
                 if self.waiting_key && !f.keyframe {
                     return;
                 }
-                self.waiting_key = false;
                 (self.video, Frequency::NINETY_KHZ)
             }
             Codec::Pcma if !self.waiting_key => (
@@ -146,8 +152,10 @@ impl Peer {
         let Some((mid, pt)) = slot else { return };
         if let Some(w) = self.rtc.writer(mid) {
             let t = MediaTime::new(f.rtp_time, clock);
-            if let Err(e) = w.write(pt, Instant::now(), t, Arc::clone(&f.data)) {
-                debug!(error = %e, "write failed");
+            match w.write(pt, Instant::now(), t, Arc::clone(&f.data)) {
+                Ok(()) if video => self.waiting_key = false,
+                Ok(()) => {}
+                Err(e) => debug!(error = %e, "write failed"),
             }
         }
     }
@@ -188,7 +196,10 @@ impl Peer {
             Event::MediaData(d) if Some(d.mid) == self.audio.map(|(m, _)| m) => {
                 let _ = self.talk.try_send(Arc::clone(&d.data));
             }
-            Event::Connected => info!(feed = ?self.feed, "viewer connected"),
+            Event::Connected => {
+                self.connected = true;
+                info!(feed = ?self.feed, "viewer connected");
+            }
             _ => {}
         }
     }
@@ -292,6 +303,7 @@ impl Hub {
             video: None,
             audio: None,
             waiting_key: true,
+            connected: false,
         });
     }
 
