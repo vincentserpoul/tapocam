@@ -8,7 +8,7 @@ After=network-online.target
 
 [Container]
 ContainerName=tapocam
-Image=ghcr.io/vincentserpoul/tapocam:0.1.3@sha256:7ced28933ff3aae07723437b3a758bbc476c88637456e056af7d142db6b560c3
+Image=ghcr.io/vincentserpoul/tapocam:0.1.4@sha256:d6e357d13e2ca667384505b8c4166dfe9fad959723a270570a57edf9f5dff979
 # Host network: the srv bridge may not reach the LAN (podman.nft), and WebRTC
 # announces this host's LAN address on UDP 8189. HTTP stays on 127.0.0.1.
 Network=host
