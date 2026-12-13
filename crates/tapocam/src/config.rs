@@ -45,6 +45,13 @@ pub struct Config {
     /// Public URL of the PWA, used as the notification click target.
     #[arg(long, env = "TAPOCAM_PUBLIC_URL")]
     pub public_url: Option<String>,
+    /// OIDC issuer (e.g. Authelia). Unset: no login (local development only).
+    #[arg(long, env = "TAPOCAM_OIDC_ISSUER")]
+    pub oidc_issuer: Option<String>,
+    #[arg(long, env = "TAPOCAM_OIDC_CLIENT_ID", default_value = "tapocam")]
+    pub oidc_client_id: String,
+    #[arg(long, env = "TAPOCAM_OIDC_CLIENT_SECRET", hide_env_values = true)]
+    pub oidc_client_secret: Option<String>,
     /// Where snapshots and the event log are kept.
     #[arg(long, env = "TAPOCAM_DATA_DIR", default_value = "data")]
     pub data_dir: String,

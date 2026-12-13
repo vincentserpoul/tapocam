@@ -42,6 +42,7 @@ Configuration is all flags or env vars (`tapocam --help`):
 - `TAPOCAM_CAMERA`, `TAPOCAM_HTTP`, `TAPOCAM_UDP_PORT`, `TAPOCAM_ICE_IP`
 - `TAPOCAM_NTFY_URL`, `TAPOCAM_NTFY_TOKEN`, `TAPOCAM_NOTIFY` (kinds to push)
 - `TAPOCAM_PUBLIC_URL`, `TAPOCAM_DATA_DIR`
+- `TAPOCAM_OIDC_ISSUER`, `TAPOCAM_OIDC_CLIENT_ID`, `TAPOCAM_OIDC_CLIENT_SECRET`: OIDC login (for example Authelia). Unset means no login, for local use only.
 
 The microphone (push-to-talk) needs a secure context: `https://` or `localhost`.
 

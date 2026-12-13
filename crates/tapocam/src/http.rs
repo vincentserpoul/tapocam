@@ -28,8 +28,13 @@ pub struct AppState {
 
 type Shared = State<Arc<AppState>>;
 
-pub fn router(state: Arc<AppState>, web_dir: &str) -> Router {
+pub fn router(state: Arc<AppState>, web_dir: &str, auth: Option<Arc<crate::auth::Auth>>) -> Router {
     let index = ServeFile::new(format!("{web_dir}/index.html"));
+    let auth_routes = Router::new()
+        .route("/auth/login", get(crate::auth::login))
+        .route("/auth/callback", get(crate::auth::callback))
+        .route("/auth/logout", get(crate::auth::logout))
+        .with_state(auth.clone());
     Router::new()
         .route("/api/health", get(|| async { "ok" }))
         .route("/api/webrtc", post(webrtc))
@@ -44,8 +49,13 @@ pub fn router(state: Arc<AppState>, web_dir: &str) -> Router {
                 .precompressed_gzip()
                 .fallback(index),
         )
-        .layer(TraceLayer::new_for_http())
         .with_state(state)
+        .merge(auth_routes)
+        .layer(axum::middleware::from_fn_with_state(
+            auth,
+            crate::auth::guard,
+        ))
+        .layer(TraceLayer::new_for_http())
 }
 
 struct ApiError(StatusCode, String);

@@ -11,7 +11,9 @@ Rust hub in a distroless image (about 40 MB, uid 65532), `Network=host`:
 
 **Hardening:** `UserNS` is left out (a user namespace cannot own the host network namespace), so it has a `lint/quadlet-exceptions.txt` entry. It runs as a fixed non-root uid instead, read-only, with all capabilities dropped.
 
-**Data:** `/srv/tapocam/data/events.jsonl` (the event log).
+**Login:** OIDC against Authelia (`two_factor`): authorization code with PKCE, then a 30-day `HttpOnly; Secure` session cookie. Only `/api/health`, `/auth/*` and the PWA install files are public. Without `TAPOCAM_OIDC_ISSUER` the hub runs with no login (local development only).
+
+**Data:** `/srv/tapocam/data/events.jsonl` (the event log) and `sessions.json` (hashed session tokens).
 
 ## Secrets
 
@@ -21,8 +23,10 @@ sops key `tapocam_env` in `secrets/vsm-homelab/system.yaml`, EnvironmentFile syn
 TAPO_USERNAME=<camera account user>
 TAPO_PASS=<camera account password>
 TAPOCAM_NTFY_TOKEN=tk_<write-only token for topic tapocam>
-TAPOCAM_PUBLIC_URL=https://cam.home.<domain>
+TAPOCAM_OIDC_CLIENT_SECRET=<plaintext client secret, see below>
 ```
+
+Generate the OIDC client secret: `podman exec authelia authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72`. The plaintext goes here; the digest goes in Authelia's client entry.
 
 Create the ntfy publisher the same way as Gatus and Diun (runbook server-first-boot §5):
 
@@ -44,6 +48,26 @@ Then give `vsm` read access to `tapocam` and subscribe to it on the phone.
   handle @cam {
       reverse_proxy 127.0.0.1:8085
   }
+  ```
+
+- **Authelia `configuration.yml`:** add to `identity_providers.oidc.clients`:
+
+  ```yaml
+  - client_id: 'tapocam'
+    client_name: 'tapocam'
+    client_secret: '<pbkdf2 digest>'
+    public: false
+    authorization_policy: 'two_factor'
+    require_pkce: true
+    pkce_challenge_method: 'S256'
+    redirect_uris:
+      - 'https://cam.home.@DOMAIN@/auth/callback'
+    scopes: ['openid', 'profile']
+    response_types: ['code']
+    grant_types: ['authorization_code']
+    access_token_signed_response_alg: 'none'
+    userinfo_signed_response_alg: 'none'
+    token_endpoint_auth_method: 'client_secret_basic'
   ```
 
 - **`lint/quadlet-exceptions.txt`:** `tapocam.container UserNS`

@@ -2,6 +2,7 @@
 //! camera control and pushes detection events to ntfy.
 
 mod annexb;
+mod auth;
 mod camera;
 mod config;
 mod events;
@@ -40,7 +41,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         signaling,
         events: Arc::clone(&events),
     });
-    let app = http::router(state, &cfg.web_dir);
+    let auth = match (&cfg.oidc_issuer, &cfg.oidc_client_secret, &cfg.public_url) {
+        (Some(issuer), Some(secret), Some(public)) => {
+            info!(%issuer, "OIDC login enabled");
+            let oidc = auth::OidcConfig {
+                issuer: issuer.clone(),
+                client_id: cfg.oidc_client_id.clone(),
+                client_secret: secret.clone(),
+                public_url: public.clone(),
+            };
+            Some(auth::Auth::new(oidc, &cfg.data_dir).await)
+        }
+        (None, _, _) => {
+            tracing::warn!("no TAPOCAM_OIDC_ISSUER: running without login");
+            None
+        }
+        _ => return Err("OIDC needs TAPOCAM_OIDC_CLIENT_SECRET and TAPOCAM_PUBLIC_URL".into()),
+    };
+    let app = http::router(state, &cfg.web_dir, auth);
     let listener = tokio::net::TcpListener::bind(cfg.http).await?;
     info!(addr = %cfg.http, "HTTP listening");
     axum::serve(listener, app)

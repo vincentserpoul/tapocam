@@ -309,6 +309,7 @@ input[role="switch"]:checked::after {
   padding: 6px;
   border-radius: 999px;
 }
+/* biome-ignore lint/style/noDescendingSpecificity: .rail and .pbbar buttons never overlap */
 .pbbar button {
   border: 0;
   background: transparent;

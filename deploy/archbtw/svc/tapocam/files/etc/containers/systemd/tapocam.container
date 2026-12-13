@@ -17,6 +17,10 @@ Environment=TAPOCAM_CAMERA=192.168.50.240
 Environment=TAPOCAM_HTTP=127.0.0.1:8085
 Environment=TAPOCAM_UDP_PORT=8189
 Environment=TAPOCAM_NTFY_URL=http://127.0.0.1:2586/tapocam
+Environment=TAPOCAM_PUBLIC_URL=https://cam.home.@DOMAIN@
+# Login: OIDC against Authelia (client 'tapocam'); the secret is in the env file.
+Environment=TAPOCAM_OIDC_ISSUER=https://id.home.@DOMAIN@
+Environment=TAPOCAM_OIDC_CLIENT_ID=tapocam
 EnvironmentFile=/etc/containers/env/tapocam.env
 Volume=/srv/tapocam/data:/data
 User=65532:65532
