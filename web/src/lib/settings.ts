@@ -4,13 +4,14 @@ import type { Call } from "./api";
 export type Setting = {
   id: string;
   label: string;
-  group: "Privacy" | "Detection" | "Image" | "Alarm" | "Device";
+  group: "Privacy" | "Detection" | "Audio" | "Image" | "Alarm" | "Device";
   get: Call;
   /** Dotted path into the get result. */
   path: string;
   set: (v: string) => Call;
-  /** Toggle (on/off) unless options are given. */
+  /** Toggle (on/off) unless options or a range are given. */
   options?: [string, string][];
+  range?: [number, number];
 };
 
 const onOff = (method: string, root: string, section: string): Pick<Setting, "get" | "path" | "set"> => ({
@@ -71,6 +72,24 @@ export const SETTINGS: Setting[] = [
     label: "Auto-track people",
     group: "Detection",
     ...onOff("TargetTrackConfig", "target_track", "target_track_info"),
+  },
+  {
+    id: "speaker",
+    label: "Speaker volume",
+    group: "Audio",
+    get: { method: "getAudioConfig", params: { audio_config: { name: ["speaker", "microphone"] } } },
+    path: "audio_config.speaker.volume",
+    set: (v) => ({ method: "setSpeakerVolume", params: { audio_config: { speaker: { volume: v } } } }),
+    range: [0, 100],
+  },
+  {
+    id: "mic",
+    label: "Microphone volume",
+    group: "Audio",
+    get: { method: "getAudioConfig", params: { audio_config: { name: ["speaker", "microphone"] } } },
+    path: "audio_config.microphone.volume",
+    set: (v) => ({ method: "setMicrophoneVolume", params: { audio_config: { microphone: { volume: v } } } }),
+    range: [0, 100],
   },
   {
     id: "night",

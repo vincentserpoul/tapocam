@@ -10,7 +10,9 @@ mod media;
 mod onvif;
 mod playback;
 mod rtc;
+mod talk;
 mod tsdemux;
+mod tsmux;
 
 use std::sync::Arc;
 

@@ -24,6 +24,31 @@ let toast = $state<string | null>(null);
 let liveEvents = $state<CamEvent[]>([]);
 let banner = $state<CamEvent | null>(null);
 let sirenOn = $state(false);
+let talking = $state(false);
+let mic: MediaStream | undefined;
+
+/** Push-to-talk: the microphone track is attached only while held. */
+async function talkStart(e?: Event) {
+  e?.preventDefault();
+  if (talking || pb) return;
+  talking = true;
+  try {
+    mic ??= await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+    });
+    if (!talking) return; // released while the permission prompt was open
+    await player?.talk?.replaceTrack(mic.getAudioTracks()[0] ?? null);
+  } catch (err) {
+    talking = false;
+    error(`Microphone: ${(err as Error).message}`);
+  }
+}
+
+function talkStop() {
+  if (!talking) return;
+  talking = false;
+  player?.talk?.replaceTrack(null);
+}
 let hideTimer: ReturnType<typeof setTimeout>;
 
 // Field of view used to turn screen distances into pan/tilt units.
@@ -130,6 +155,10 @@ function dbl(e: MouseEvent) {
   ptzMove(px * FOV_X, -py * FOV_Y).catch((err) => error(err.message));
 }
 
+function keyup(e: KeyboardEvent) {
+  if (e.code === "Space") talkStop();
+}
+
 function key(e: KeyboardEvent) {
   if ((e.target as HTMLElement).closest("input,select,textarea")) return;
   const moves: Record<string, [number, number]> = {
@@ -148,7 +177,8 @@ function key(e: KeyboardEvent) {
   else if (e.key === "s") {
     showStats = !showStats;
     localStorage.setItem("stats", showStats ? "1" : "0");
-  } else if (e.key === "Escape") panel = null;
+  } else if (e.code === "Space" && !e.repeat) talkStart(e);
+  else if (e.key === "Escape") panel = null;
 }
 
 const live = $derived(conn === "connected");
@@ -184,7 +214,7 @@ const clock = (t: number) =>
   new Date(t * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 </script>
 
-<svelte:window onkeydown={key} onmousemove={poke} />
+<svelte:window onkeydown={key} onkeyup={keyup} onmousemove={poke} onblur={talkStop} />
 
 <main class:docked={panel !== null}>
   <section class="stage" class:hide={!controls && panel === null}>
@@ -292,6 +322,26 @@ const clock = (t: number) =>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
       </button>
     </nav>
+
+    {#if !pb}
+      <button
+        type="button"
+        class="ptt"
+        class:on={talking}
+        aria-label="Hold to talk (Space)"
+        onpointerdown={talkStart}
+        onpointerup={talkStop}
+        onpointercancel={talkStop}
+        onpointerleave={talkStop}
+        oncontextmenu={(e) => e.preventDefault()}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+        </svg>
+        <span>{talking ? "Talking" : "Hold"}</span>
+      </button>
+    {/if}
 
     {#if pb}
       <div class="pbbar">

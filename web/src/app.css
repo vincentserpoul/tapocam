@@ -335,3 +335,45 @@ input[role="switch"]:checked::after {
     bottom: calc(84px + var(--safe-b));
   }
 }
+
+.ptt {
+  position: absolute;
+  right: calc(84px + var(--safe-r));
+  bottom: calc(20px + var(--safe-b));
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  color: var(--fg);
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 2px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ptt svg {
+  width: 28px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.ptt span {
+  font-size: 11px;
+  font-weight: 600;
+}
+.ptt.on {
+  background: var(--danger);
+  transform: scale(1.08);
+  box-shadow: 0 0 0 8px #ff5d5d33;
+}
+@media (orientation: portrait) and (max-width: 700px) {
+  .ptt {
+    right: calc(16px + var(--safe-r));
+    bottom: calc(150px + var(--safe-b));
+  }
+}

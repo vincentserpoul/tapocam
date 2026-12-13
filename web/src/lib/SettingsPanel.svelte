@@ -45,7 +45,17 @@ $effect(() => {
     {@const v = values[s.id]}
     <div class="row" class:pending={pending[s.id]} class:na={v === undefined}>
       <label for={`set-${s.id}`}>{s.label}</label>
-      {#if s.options}
+      {#if s.range}
+        <input
+          id={`set-${s.id}`}
+          type="range"
+          min={s.range[0]}
+          max={s.range[1]}
+          value={v ?? 0}
+          disabled={v === undefined}
+          onchange={(e) => change(s, e.currentTarget.value)}
+        >
+      {:else if s.options}
         <select
           id={`set-${s.id}`}
           value={v}

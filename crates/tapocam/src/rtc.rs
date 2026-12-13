@@ -91,6 +91,8 @@ struct Peer {
     feed: Feed,
     /// Playback download task; aborted when the viewer goes.
     task: Option<tokio::task::JoinHandle<()>>,
+    /// Where this viewer's microphone frames go (push-to-talk).
+    talk: mpsc::Sender<Arc<[u8]>>,
     video: Option<(Mid, Pt)>,
     audio: Option<(Mid, Pt)>,
     waiting_key: bool,
@@ -182,6 +184,10 @@ impl Peer {
                 self.rtc.disconnect();
             }
             Event::MediaAdded(m) => self.pick(m.mid, m.kind),
+            // The browser only sends audio while push-to-talk is held.
+            Event::MediaData(d) if Some(d.mid) == self.audio.map(|(m, _)| m) => {
+                let _ = self.talk.try_send(Arc::clone(&d.data));
+            }
             Event::Connected => info!(feed = ?self.feed, "viewer connected"),
             _ => {}
         }
@@ -219,6 +225,7 @@ struct Hub {
     hd: FrameRx,
     next_id: u64,
     playback_tx: mpsc::Sender<(u64, Arc<Frame>)>,
+    talk: mpsc::Sender<Arc<[u8]>>,
 }
 
 impl Hub {
@@ -281,6 +288,7 @@ impl Hub {
             rtc: np.rtc,
             feed: np.feed,
             task,
+            talk: self.talk.clone(),
             video: None,
             audio: None,
             waiting_key: true,
@@ -333,6 +341,7 @@ async fn run(
         .map(|q| (q, Source::new(q)))
         .collect();
     let (playback_tx, mut playback_rx) = mpsc::channel(256);
+    let cfg_for_talk = Arc::clone(&cfg);
     let mut hub = Hub {
         socket,
         local,
@@ -343,7 +352,9 @@ async fn run(
         hd: None,
         next_id: 0,
         playback_tx,
+        talk: crate::talk::start(Arc::clone(&cfg_for_talk)),
     };
+
     let mut buf = vec![0_u8; 2000];
     loop {
         let deadline = hub.drive().await;
