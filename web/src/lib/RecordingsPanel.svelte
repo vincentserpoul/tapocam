@@ -13,6 +13,24 @@ let day = $state<string | null>(null);
 let segments = $state<Segment[]>([]);
 let marks = $state<number[]>([]);
 let loading = $state(false);
+type Card = { status: string; free: string; total: string; percentUsed: number };
+let card = $state<Card | null>(null);
+
+async function loadCard() {
+  const [r] = await camera([{ method: "getSdCardStatus", params: { harddisk_manage: { table: ["hd_info"] } } }]).catch(
+    () => [],
+  );
+  const info = (pick(r?.result, "harddisk_manage.hd_info.0.hd_info_1") ?? null) as Record<string, string> | null;
+  if (!info) return;
+  const free = Number(info.video_free_space_accurate ?? 0);
+  const total = Number(info.video_total_space_accurate ?? 0);
+  card = {
+    status: info.status ?? "unknown",
+    free: info.video_free_space ?? info.free_space ?? "?",
+    total: info.video_total_space ?? info.total_space ?? "?",
+    percentUsed: total > 0 ? Math.round(((total - free) / total) * 100) : 0,
+  };
+}
 
 const ymd = (d: Date) =>
   `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
@@ -94,8 +112,17 @@ const pct = (t: number) => (day ? ((t - dayStart(day)) / 86400) * 100 : 0);
 
 $effect(() => {
   loadDays();
+  loadCard();
 });
 </script>
+
+{#if card}
+  <div class="card" class:bad={card.status !== "normal"}>
+    <span>SD card {card.status === "normal" ? "" : `· ${card.status}`}</span>
+    <span class="muted small">{card.free} free of {card.total}</span>
+    <div class="bar" aria-hidden="true"><div style:width={`${card.percentUsed}%`}></div></div>
+  </div>
+{/if}
 
 {#if !hevc}
   <p class="warn">
@@ -232,6 +259,27 @@ li {
   color: var(--accent);
   text-decoration: none;
   font-size: 20px;
+}
+.card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  align-items: center;
+  margin: 4px 12px 12px;
+}
+.card.bad span:first-child {
+  color: var(--danger);
+}
+.card .bar {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--hover);
+  overflow: hidden;
+}
+.card .bar div {
+  height: 100%;
+  background: var(--accent);
 }
 .muted {
   color: var(--muted);

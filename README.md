@@ -14,7 +14,9 @@ browser (PWA) ──HTTPS──► reverse proxy ──► tapocam hub ──►
 - **Detections:** person, motion, tamper, line crossing and smart events (pet, vehicle, sounds) arrive over ONVIF. Re-triggers within 20 s merge into one event. Events go to a log, a live banner and ntfy, with a cooldown per kind.
 - **SD card:** day picker, 24 h timeline with detection marks, playback at 1–8× (paced by the hub), ±30 s jumps, original `.ts` download.
 - **Push-to-talk:** hold the button (or Space). The microphone goes to the camera speaker over the media port.
-- **Settings:** privacy mode, every detector, auto-tracking, night vision, flip, siren on detection, LED, speaker and mic volume, manual siren.
+- **Settings:** privacy mode, every detector and motion sensitivity, auto-tracking and its targets, night vision, flip, anti-flicker, lens correction, date overlay, alarm (siren/light, volume, duration, which detections trigger it), recording schedule and loop recording, LED, speaker and mic volume.
+- **Presets & patrol:** save, recall and delete positions; horizontal or vertical sweep; motor calibration.
+- **SD card:** status and free space in the recordings panel. The C260 has no manual siren and no per-clip delete over the local API.
 - **Camera clock:** set over ONVIF, because the camera is blocked from the internet and has no NTP.
 
 ## Layout

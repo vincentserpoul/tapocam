@@ -1,13 +1,14 @@
 <script lang="ts">
-import { type CamEvent, ptzMove, siren } from "./lib/api";
+import { type CamEvent, ptzMove } from "./lib/api";
 import EventsPanel from "./lib/EventsPanel.svelte";
 import { kindLabel } from "./lib/kinds";
 import Pad from "./lib/Pad.svelte";
+import PresetsPanel from "./lib/PresetsPanel.svelte";
 import { canHevc, Player, type Quality, type Stats } from "./lib/player";
 import RecordingsPanel from "./lib/RecordingsPanel.svelte";
 import SettingsPanel from "./lib/SettingsPanel.svelte";
 
-type Panel = "settings" | "events" | "recordings" | null;
+type Panel = "settings" | "events" | "recordings" | "presets" | null;
 type Playback = { start: number; end: number; speed: number; t0: number; pos: number; paused: boolean };
 
 let video: HTMLVideoElement;
@@ -23,7 +24,6 @@ let controls = $state(true);
 let toast = $state<string | null>(null);
 let liveEvents = $state<CamEvent[]>([]);
 let banner = $state<CamEvent | null>(null);
-let sirenOn = $state(false);
 let talking = $state(false);
 let mic: MediaStream | undefined;
 
@@ -120,16 +120,6 @@ function fullscreen() {
         .lock?.("landscape")
         .catch(() => {});
     });
-}
-
-async function toggleSiren() {
-  if (!sirenOn && !confirm("Sound the camera siren?")) return;
-  try {
-    await siren(!sirenOn);
-    sirenOn = !sirenOn;
-  } catch (e) {
-    error((e as Error).message);
-  }
 }
 
 // Gestures on the picture. At 1×: drag moves the camera, double-tap centres it
@@ -428,9 +418,16 @@ const clock = (t: number) =>
           <circle cx="18" cy="18" r="2" />
         </svg>
       </button>
-      <button type="button" class:danger={sirenOn} onclick={toggleSiren} aria-label="Siren">
+      <button
+        type="button"
+        class:on={panel === "presets"}
+        onclick={() => (panel = panel === "presets" ? null : "presets")}
+        aria-label="Presets and patrol"
+      >
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M7 18v-6a5 5 0 0 1 10 0v6M5 21h14M12 3v2M4.2 6.2l1.4 1.4M19.8 6.2l-1.4 1.4" />
+          <circle cx="12" cy="12" r="8" />
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
         </svg>
       </button>
       <button type="button" onclick={fullscreen} title="Fullscreen (f)" aria-label="Fullscreen">
@@ -482,12 +479,18 @@ const clock = (t: number) =>
   {#if panel}
     <aside class="panel">
       <header>
-        <h2>{{ settings: "Camera settings", events: "Events", recordings: "Recordings" }[panel]}</h2>
+        <h2>
+          {{ settings: "Camera settings", events: "Events", recordings: "Recordings", presets: "Presets & patrol" }[
+            panel
+          ]}
+        </h2>
         <button type="button" class="close" onclick={() => (panel = null)} aria-label="Close">✕</button>
       </header>
       <div class="scroll">
         {#if panel === "settings"}
           <SettingsPanel onerror={error} />
+        {:else if panel === "presets"}
+          <PresetsPanel onerror={error} />
         {:else if panel === "recordings"}
           <RecordingsPanel {hevc} onplay={play} onerror={error} />
         {:else}

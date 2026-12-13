@@ -24,8 +24,6 @@ export async function call1(method: string, params: unknown = {}): Promise<Recor
 export const ptzMove = (x: number, y: number) =>
   call1("motorMove", { motor: { move: { x_coord: String(Math.round(x)), y_coord: String(Math.round(y)) } } });
 
-export const siren = (on: boolean) => post("/api/siren", { on });
-
 export type CamEvent = { id: number; kind: string; start: number; end?: number | null };
 export const events = async (): Promise<CamEvent[]> => (await fetch("/api/events")).json();
 

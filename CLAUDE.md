@@ -22,6 +22,6 @@ TAPOCAM_TALK_TEST=1 cargo test talk_tone                             # beeps the
 - Lints as in miniflept: `-D warnings`, no unwrap/expect/indexing/float/`as` truncation in non-test code. `cognitive_complexity` is inflated by `tracing` macros: split functions first, and `#[expect]` with that reason only when needed.
 - **Camera lockout:** the control API locks the account after 10 failed logins. `Client::login` checks `device_confirm` before sending a digest. Never loop on login errors.
 - **ONVIF:** the camera has few subscription slots and a stale one breaks new pulls. Always unsubscribe (on errors and on SIGTERM); keep terminations short (PT2M).
-- The control API rejects unknown methods with -40209. Some commands only work as legacy `{"method":"do",...}` (`Client::call_do`, e.g. the manual siren). PTZ is `motorMove` (+x right, +y up), `cruiseMove`/`cruiseStop`.
+- The control API rejects unknown methods with -40209. This firmware rejects legacy `{"method":"do",...}` commands (-40107), so there is no manual siren; `just probe legacy '{...}'` sends one for testing. PTZ is `motorMove` (+x right, +y up), `cruiseMove`/`cruiseStop`.
 - `/api/camera` is an allowlisted passthrough (`camera.rs`); keep account, firmware, reset, reboot, cloud and format calls blocked.
 - Never transcode video: browsers get the camera's own H.264/HEVC. SD recordings are HEVC-only.

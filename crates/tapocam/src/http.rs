@@ -39,7 +39,6 @@ pub fn router(state: Arc<AppState>, web_dir: &str, auth: Option<Arc<crate::auth:
         .route("/api/health", get(|| async { "ok" }))
         .route("/api/webrtc", post(webrtc))
         .route("/api/camera", post(camera_call))
-        .route("/api/siren", post(siren))
         .route("/api/notify/test", post(notify_test))
         .route("/api/events", get(events))
         .route("/api/recordings/download", get(download))
@@ -167,21 +166,6 @@ async fn events_live(
             .map(Ok)
     });
     Sse::new(stream).keep_alive(KeepAlive::default())
-}
-
-#[derive(Debug, Deserialize)]
-struct Siren {
-    on: bool,
-}
-
-/// Manual siren: a legacy `do` command the firmware takes outside `multipleRequest`.
-async fn siren(State(s): Shared, Json(b): Json<Siren>) -> Result<Json<Value>, ApiError> {
-    let action = if b.on { "start" } else { "stop" };
-    Ok(Json(
-        s.camera
-            .call_do(json!({"msg_alarm":{"manual_msg_alarm":{"action":action}}}))
-            .await?,
-    ))
 }
 
 async fn notify_test(State(s): Shared) -> Result<&'static str, ApiError> {

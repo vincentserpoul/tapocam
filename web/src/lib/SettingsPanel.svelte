@@ -20,15 +20,16 @@ let pending = $state<Record<string, boolean>>({});
 const groups = [...new Set(SETTINGS.map((s) => s.group))];
 
 async function load() {
-  // One round-trip for every setting.
-  const res = await camera(SETTINGS.map((s) => s.get)).catch((e) => {
+  // One round-trip for every setting; settings sharing a read share the call.
+  const keys = [...new Set(SETTINGS.map((s) => JSON.stringify(s.get)))];
+  const res = await camera(keys.map((k) => JSON.parse(k))).catch((e) => {
     onerror(e.message);
     return [];
   });
-  SETTINGS.forEach((s, i) => {
-    const v = pick(res[i]?.result, s.path);
-    values[s.id] = typeof v === "string" ? v : undefined;
-  });
+  for (const s of SETTINGS) {
+    const raw = pick(res[keys.indexOf(JSON.stringify(s.get))]?.result, s.path);
+    values[s.id] = s.read ? s.read(raw) : typeof raw === "string" ? raw : undefined;
+  }
 }
 
 async function change(s: Setting, v: string) {
