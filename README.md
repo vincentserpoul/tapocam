@@ -58,3 +58,8 @@ podman run --rm --network host --env-file env.unquoted tapocam:dev
 ## Development
 
 `just dev` runs check, clippy and tests; `just ci` runs the full suite including `web-lint`. Lints are strict (copied from miniflept): no `unwrap`, `expect`, indexing, float arithmetic or `as` truncation outside tests.
+
+## Troubleshooting
+
+- **Page loads but the video never starts:** the browser cannot send UDP to the hub (port 8189, on the LAN and Tailscale addresses). GrapheneOS's Vanadium blocks it by default ("Disabled non-proxied UDP"): set Settings → Privacy and security → WebRTC IP handling policy to "Default public interface only". The hub logs `viewer never connected` in that case.
+- **Recordings or 4K don't play:** the browser has no HEVC decoder (desktop Chromium without hardware decoding). Download the `.ts` instead.
