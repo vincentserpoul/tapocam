@@ -12,11 +12,11 @@ use crate::crypto::{self, SessionCipher};
 /// The control API always logs in as `admin`; the password is the cloud
 /// account's (or, with Third-Party Compatibility on, the camera account's).
 const ADMIN: &str = "admin";
-// An error in the outer (unencrypted) securePassthrough reply means the
-// camera refused the session itself, before running the request: expired
-// (-40401), keys replaced by another client's login (-40210), and others
-// seen in the field (-40421). Method errors come back inside the decrypted
-// reply instead. So any outer error is answered with one fresh login.
+/// Outer securePassthrough `error_code`s that mean the session is stale, so
+/// one fresh login is worth it: expired (-40401), keys replaced by another
+/// client's login (-40210), and -40421 seen in the field. Other outer codes
+/// (e.g. -40107 for a request the firmware rejects) are not retried.
+const STALE_SESSION: [i64; 3] = [-40401, -40210, -40421];
 
 fn str_at<'a>(v: &'a Value, ptr: &str) -> Option<&'a str> {
     v.pointer(ptr).and_then(Value::as_str)
@@ -158,8 +158,7 @@ impl Client {
     }
 
     /// Sends one inner request as is (no `multipleRequest` wrapper) and
-    /// returns the decrypted reply. Logs in again once if the camera refuses
-    /// the session.
+    /// returns the decrypted reply. Logs in again once if the session is stale.
     pub async fn exchange(&self, inner: &Value) -> Result<Value, Error> {
         let mut guard = self.session.lock().await;
         let mut retried = false;
@@ -169,8 +168,8 @@ impl Client {
             }
             let Some(s) = guard.as_mut() else { continue };
             match self.send(s, inner).await {
-                Err(Error::Device { code, .. }) if !retried => {
-                    warn!(code, "camera refused the session, logging in again");
+                Err(Error::Device { code, .. }) if !retried && STALE_SESSION.contains(&code) => {
+                    warn!(code, "camera session stale, logging in again");
                     *guard = None;
                     retried = true;
                 }

@@ -21,9 +21,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
     let a = Args::parse();
     let client = tapo::Client::new(&a.host, tapo::Credentials::new(&a.password))?;
-    let out = client
-        .call(&a.method, serde_json::from_str(&a.params)?)
-        .await?;
+    // METHOD "legacy": PARAMS is a raw `{"method":"do", ...}` body (without "method").
+    let params = serde_json::from_str(&a.params)?;
+    let out = if a.method == "legacy" {
+        client.call_do(params).await?
+    } else {
+        client.call(&a.method, params).await?
+    };
     println!("{}", serde_json::to_string_pretty(&out)?);
     Ok(())
 }
