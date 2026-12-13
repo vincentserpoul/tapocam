@@ -69,5 +69,5 @@ fans the packets out.
 3. ✅ Live view: H.264 720p and HEVC 4K passthrough, G.711 audio, PTZ gestures.
 4. ✅ Events: ONVIF PullPoint, merging, log, SSE, ntfy, camera clock sync.
 5. ✅ SD card: timeline, paced WebRTC playback at 1–8×, download. Per-clip delete is not exposed by the camera.
-6. ✅ Push-to-talk (session flow verified; audibility to be confirmed by ear).
+6. ✅ Push-to-talk (verified by ear from a phone, 2026-12-13).
 7. ✅ Packaging: distroless image (40 MB), CI and release workflows, archbtw module proposal in `deploy/`.
