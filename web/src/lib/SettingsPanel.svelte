@@ -1,8 +1,20 @@
 <script lang="ts">
-import { camera, pick } from "./api";
+import { camera, pick, testNotification } from "./api";
 import { SETTINGS, type Setting } from "./settings";
 
 let { onerror }: { onerror: (m: string) => void } = $props();
+let ntfy = $state<"idle" | "sending" | "sent">("idle");
+
+async function testNtfy() {
+  ntfy = "sending";
+  try {
+    await testNotification();
+    ntfy = "sent";
+  } catch (e) {
+    ntfy = "idle";
+    onerror(`Notification: ${(e as Error).message}`);
+  }
+}
 let values = $state<Record<string, string | undefined>>({});
 let pending = $state<Record<string, boolean>>({});
 const groups = [...new Set(SETTINGS.map((s) => s.group))];
@@ -81,6 +93,14 @@ $effect(() => {
   {/each}
 {/each}
 
+<h3>Notifications</h3>
+<div class="row">
+  <span>Phone notifications (ntfy)</span>
+  <button type="button" class="action" disabled={ntfy === "sending"} onclick={testNtfy}>
+    {ntfy === "sent" ? "Sent ✓" : ntfy === "sending" ? "Sending…" : "Send test"}
+  </button>
+</div>
+
 <style>
 h3 {
   margin: 18px 4px 6px;
@@ -100,6 +120,17 @@ h3 {
 }
 .row:hover {
   background: var(--hover);
+}
+.action {
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 14px;
+  background: var(--accent);
+  color: #000;
+  font-weight: 600;
+}
+.action:disabled {
+  opacity: 0.6;
 }
 .pending {
   opacity: 0.6;

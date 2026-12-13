@@ -219,56 +219,79 @@ impl Events {
         }
     }
 
-    #[expect(
-        clippy::cognitive_complexity,
-        reason = "tracing macros inflate the score"
-    )]
     async fn push(&self, ev: &Event) {
-        let Some(url) = self.cfg.ntfy_url.as_deref() else {
-            return;
-        };
         if !self.notify.contains(&ev.kind) {
             return;
         }
+        if self
+            .last_push
+            .lock()
+            .await
+            .get(&ev.kind)
+            .is_some_and(|t| t.elapsed() < NOTIFY_COOLDOWN)
         {
-            let mut last = self.last_push.lock().await;
-            if last
-                .get(&ev.kind)
-                .is_some_and(|t| t.elapsed() < NOTIFY_COOLDOWN)
-            {
-                return;
-            }
-            last.insert(ev.kind.clone(), Instant::now())
-        };
+            return;
+        }
         let (title, tag) = label(&ev.kind);
+        let urgent = ev.kind == "tamper" || ev.kind == "glass";
+        let body = format!("{title} at {}", self.cfg.camera_name);
+        match self.send_ntfy(title, tag, urgent, body).await {
+            Ok(()) => {
+                // Only a delivered notification starts the cooldown.
+                self.last_push
+                    .lock()
+                    .await
+                    .insert(ev.kind.clone(), Instant::now());
+                info!(kind = %ev.kind, "notification sent");
+            }
+            Err(e) => warn!(error = %e, "ntfy failed"),
+        }
+    }
+
+    /// Sends a test notification; the error says what ntfy answered.
+    pub async fn test_notification(&self) -> Result<(), String> {
+        let body = format!("Test from {}: notifications work", self.cfg.camera_name);
+        self.send_ntfy("tapocam test", "white_check_mark", false, body)
+            .await
+    }
+
+    async fn send_ntfy(
+        &self,
+        title: &str,
+        tag: &str,
+        urgent: bool,
+        body: String,
+    ) -> Result<(), String> {
+        let url = self
+            .cfg
+            .ntfy_url
+            .as_deref()
+            .ok_or("TAPOCAM_NTFY_URL is not set")?;
         let mut req = self
             .http
             .post(url)
             .header("Title", title)
             .header("Tags", tag)
-            .header(
-                "Priority",
-                if ev.kind == "tamper" || ev.kind == "glass" {
-                    "high"
-                } else {
-                    "default"
-                },
-            )
-            .body(format!("{title} at {}", self.cfg.camera_name));
+            .header("Priority", if urgent { "high" } else { "default" })
+            .body(body);
         if let Some(public) = &self.cfg.public_url {
             req = req.header("Click", format!("{public}/#events"));
         }
         if let Some(token) = &self.cfg.ntfy_token {
             req = req.bearer_auth(token);
         }
-        match req
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-        {
-            Ok(_) => info!(kind = %ev.kind, "notification sent"),
-            Err(e) => warn!(error = %e, "ntfy failed"),
+        let resp = req.send().await.map_err(|e| e.to_string())?;
+        let status = resp.status();
+        if status.is_success() {
+            return Ok(());
         }
+        let detail = resp.text().await.unwrap_or_default();
+        let hint = if self.cfg.ntfy_token.is_none() {
+            " (no TAPOCAM_NTFY_TOKEN set)"
+        } else {
+            ""
+        };
+        Err(format!("ntfy answered {status}{hint}: {}", detail.trim()))
     }
 
     /// Keeps the camera clock right: at start, then every 6 hours.

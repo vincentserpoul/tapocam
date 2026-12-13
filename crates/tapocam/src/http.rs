@@ -40,6 +40,7 @@ pub fn router(state: Arc<AppState>, web_dir: &str, auth: Option<Arc<crate::auth:
         .route("/api/webrtc", post(webrtc))
         .route("/api/camera", post(camera_call))
         .route("/api/siren", post(siren))
+        .route("/api/notify/test", post(notify_test))
         .route("/api/events", get(events))
         .route("/api/recordings/download", get(download))
         .route("/api/events/live", get(events_live))
@@ -177,6 +178,14 @@ async fn siren(State(s): Shared, Json(b): Json<Siren>) -> Result<Json<Value>, Ap
             .call_do(json!({"msg_alarm":{"manual_msg_alarm":{"action":action}}}))
             .await?,
     ))
+}
+
+async fn notify_test(State(s): Shared) -> Result<&'static str, ApiError> {
+    s.events
+        .test_notification()
+        .await
+        .map(|()| "sent")
+        .map_err(|e| ApiError(StatusCode::BAD_GATEWAY, e))
 }
 
 #[derive(Debug, Deserialize)]

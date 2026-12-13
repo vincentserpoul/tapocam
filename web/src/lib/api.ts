@@ -33,3 +33,9 @@ export const events = async (): Promise<CamEvent[]> => (await fetch("/api/events
 export function pick(obj: unknown, path: string): unknown {
   return path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], obj);
 }
+
+/** Asks the hub to send a test notification; throws ntfy's answer on failure. */
+export async function testNotification(): Promise<void> {
+  const r = await fetch("/api/notify/test", { method: "POST" });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.statusText);
+}
