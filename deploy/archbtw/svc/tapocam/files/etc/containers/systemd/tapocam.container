@@ -8,8 +8,7 @@ After=network-online.target
 
 [Container]
 ContainerName=tapocam
-# Replace the digest with the one `just release` publishes.
-Image=ghcr.io/vincentserpoul/tapocam:0.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+Image=ghcr.io/vincentserpoul/tapocam:0.1.0@sha256:23004078a7dd39a337f7a614ca7e1005714c75837092baaae60b806c280a6222
 # Host network: the srv bridge may not reach the LAN (podman.nft), and WebRTC
 # announces this host's LAN address on UDP 8189. HTTP stays on 127.0.0.1.
 Network=host

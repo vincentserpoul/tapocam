@@ -1,3 +1,5 @@
 # typos configuration — https://github.com/crate-ci/typos
 
 [default.extend-words]
+# The camera API really spells it this way (addMotorPostion).
+Postion = "Postion"

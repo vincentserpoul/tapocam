@@ -11,4 +11,10 @@ useDefault = true
 
 # Paths to ignore (build artifacts)
 [allowlist]
-paths = ['''target/''', '''web/dist/''', '''web/node_modules/''', '''\.git/''', '''Cargo\.lock''']
+paths = [
+  '''target/''',
+  '''web/dist/''',
+  '''web/node_modules/''',
+  '''\.git/''',
+  '''Cargo\.lock''',
+]

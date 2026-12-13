@@ -23,7 +23,9 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sha1 = "0.11.0"
-str0m = { version = "0.26.0", default-features = false, features = ["aws-lc-rs"] }
+str0m = { version = "0.26.0", default-features = false, features = [
+  "aws-lc-rs",
+] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "net", "signal"] }
 tokio-stream = { version = "0.1.19", features = ["sync"] }
