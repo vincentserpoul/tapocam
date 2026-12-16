@@ -61,6 +61,10 @@ podman run --rm --network host --env-file env.unquoted tapocam:dev
 
 `just dev` runs check, clippy and tests; `just ci` runs the full suite including `web-lint`. Lints are strict (copied from miniflept): no `unwrap`, `expect`, indexing, float arithmetic or `as` truncation outside tests.
 
+## Releases
+
+Pushing a `vX.Y.Z` tag (cut with `just release X.Y.Z`) publishes the image. Every Monday `.github/workflows/weekly-release.yml` updates `Cargo.lock` and `web/package-lock.json`, checks the result and, if anything changed, tags a patch release the same way. The image pin in `deploy/` is still bumped by hand.
+
 ## Troubleshooting
 
 - **Page loads but the video never starts:** the browser cannot send UDP to the hub (port 8189, on the LAN and Tailscale addresses). GrapheneOS's Vanadium blocks it by default ("Disabled non-proxied UDP"): set Settings → Privacy and security → WebRTC IP handling policy to "Default public interface only". The hub logs `viewer never connected` in that case.

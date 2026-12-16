@@ -7,6 +7,9 @@ name: Release
   push:
     tags:
       - 'v*'
+  # Started on the tag by weekly-release.yml: tags pushed with GITHUB_TOKEN do
+  # not trigger workflows. Run on anything else, the tag check below fails.
+  workflow_dispatch:
 
 permissions:
   contents: read
