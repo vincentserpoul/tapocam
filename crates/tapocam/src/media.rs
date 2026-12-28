@@ -118,10 +118,6 @@ impl Source {
             > IDLE_GRACE
     }
 
-    #[expect(
-        clippy::cognitive_complexity,
-        reason = "tracing macros inflate the score"
-    )]
     /// Streams until there have been no viewers for [`IDLE_GRACE`].
     #[expect(
         clippy::wildcard_enum_match_arm,
